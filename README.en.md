@@ -38,10 +38,14 @@ Enable price and unit conversion, a shopping glossary, translation history, favo
 
 ## Installation
 
+<div align="left">
+
 1. Download the latest APK from [Releases](https://github.com/WaraGe/AutoScreenTranslate/releases) and install it on Android 11 or later.
 2. Enable the accessibility service to detect scrolling and capture a single screen. Allow display over other apps for labels and the floating button.
 3. Download the Chinese translation model in Settings. Wi-Fi is recommended.
 4. Open Taobao, scroll and pause.
+
+</div>
 
 The APK uses a debug key for personal sideloading. Updates must carry the same signature.
 
@@ -59,11 +63,15 @@ The app skips unchanged screens, caches translations and limits the number of bl
 
 Use JDK 17 and Android SDK 35. Gradle is not required.
 
+<div align="left">
+
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
 ./build.sh
 # -> AutoScreenTranslate-0.1.0.apk (+ .sha256)
 ```
+
+</div>
 
 `tools/fetch_deps.py` retrieves ML Kit libraries from Google Maven. `tools/merge_manifest.py` merges their manifests. GitHub Actions checks pushes and pull requests. Tags such as `v0.1.0` publish the APK and SHA-256 checksum. Each release increments `versionCode`. After 0.1.9 the next version is 0.2.0.
 
