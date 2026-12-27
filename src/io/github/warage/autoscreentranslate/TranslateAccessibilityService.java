@@ -36,9 +36,7 @@ import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -55,12 +53,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class TranslateAccessibilityService extends AccessibilityService {
     private static final int MAX_BLOCKS = 40;
     private static final int OCR_MAX_WIDTH = 1200;
-    private static final Set<String> TARGET_PACKAGES = new HashSet<>();
-    static {
-        TARGET_PACKAGES.add("com.taobao.taobao");   // Taobao
-        TARGET_PACKAGES.add("com.tmall.wireless");  // Tmall
-    }
-
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ExecutorService bg;
     /** In-memory only; dies with the process. Never persisted. */
@@ -147,6 +139,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
             if (event.isPassword() && currentPackage.contentEquals(pkg)) cancelScreen();
             return;
         }
+        if (picker != null && getPackageName().contentEquals(pkg) && type == AccessibilityEvent.TYPE_VIEW_SCROLLED) return;
+        if (!currentPackage.contentEquals(pkg)) {
+            optionA = optionB = "";
+            cache.evictAll();
+        }
         currentPackage = pkg.toString();
         if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             request(false, Prefs.scrollDelay(this));
@@ -157,7 +154,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private boolean isTargetApp(String pkg) {
         return !pkg.isEmpty() && !getPackageName().equals(pkg)
-                && (Prefs.allApps(this) || TARGET_PACKAGES.contains(pkg));
+                && (Prefs.allApps(this) || ShopSettings.supports(pkg,
+                        Prefs.of(this).getBoolean("pdd", false),
+                        Prefs.of(this).getBoolean("ali1688", false)));
     }
 
     private boolean safeScreen(CaptureQueue.Request r) {
@@ -192,6 +191,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private void begin(CaptureQueue.Request r) {
         if (queue.start(r) == null) return;
         if (!safeScreen(r)) { finish(r); return; }
+        android.content.SharedPreferences prefs = Prefs.of(this);
+        boolean crop = prefs.getBoolean("crop", false);
+        int[] edges = new int[4];
+        if (crop) for (int i = 0; i < 4; i++) edges[i] = prefs.getInt("edge" + i, 0);
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, bg, new TakeScreenshotCallback() {
                 @Override public void onSuccess(ScreenshotResult result) {
@@ -208,13 +211,18 @@ public class TranslateAccessibilityService extends AccessibilityService {
                         return;
                     }
                     Bitmap shot = copy;
-                    int height = shot.getHeight();
-                    float scale = Math.min(1f, (float) OCR_MAX_WIDTH / shot.getWidth());
-                    Bitmap input = scale < 1f ? Bitmap.createScaledBitmap(shot,
-                            Math.round(shot.getWidth() * scale),
-                            Math.max(1, Math.round(height * scale)), true) : shot;
-                    if (input != shot) shot.recycle();
-                    handler.post(() -> recognize(r, input, 1f / scale, height));
+                    int height = shot.getHeight(), width = shot.getWidth();
+                    int top = ShopSettings.inset(height, edges[0]);
+                    int left = ShopSettings.inset(width, edges[2]);
+                    int w = width - left - ShopSettings.inset(width, edges[3]);
+                    int h = height - top - ShopSettings.inset(height, edges[1]);
+                    Bitmap region = Bitmap.createBitmap(shot, left, top, w, h);
+                    if (region != shot) shot.recycle();
+                    float scale = Math.min(1f, (float) OCR_MAX_WIDTH / w);
+                    Bitmap input = scale < 1f ? Bitmap.createScaledBitmap(region,
+                            Math.round(w * scale), Math.max(1, Math.round(h * scale)), true) : region;
+                    if (input != region) region.recycle();
+                    handler.post(() -> recognize(r, input, 1f / scale, height, left, top, crop));
                 }
 
                 @Override public void onFailure(int errorCode) {
@@ -224,7 +232,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         } catch (RuntimeException e) { finish(r); }
     }
 
-    private void recognize(CaptureQueue.Request r, Bitmap input, float invScale, int height) {
+    private void recognize(CaptureQueue.Request r, Bitmap input, float invScale, int height, int left, int top, boolean crop) {
         if (!queue.current(r, currentPackage, Prefs.enabled(this))) {
             input.recycle();
             finish(r);
@@ -234,7 +242,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             recognizer.process(InputImage.fromBitmap(input, 0)).addOnCompleteListener(task -> {
                 input.recycle();
                 if (!task.isSuccessful() || !safeScreen(r)) { finish(r); return; }
-                translateBlocks(r, task.getResult(), invScale, height);
+                translateBlocks(r, task.getResult(), invScale, height, left, top, crop);
             });
         } catch (RuntimeException e) {
             input.recycle();
@@ -242,14 +250,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
     }
 
-    private void translateBlocks(CaptureQueue.Request request, Text text, float invScale, int screenH) {
+    private void translateBlocks(CaptureQueue.Request request, Text text, float invScale, int screenH, int left, int top, boolean crop) {
         List<Text.TextBlock> blocks = new ArrayList<>();
         for (Text.TextBlock block : text.getTextBlocks()) {
             String s = block.getText().trim();
             boolean priceOnly = Prefs.priceConvert(this) && ShoppingTools.looksLikePrice(s);
-            if (s.length() >= 2 && (containsCjk(s) || priceOnly)
+            if (s.length() >= 2 && (containsCjk(s) || priceOnly || ShopSettings.spec(s))
                     && block.getBoundingBox() != null) {
-                if (Prefs.excludeEdges(this)) {
+                if (!crop && Prefs.excludeEdges(this)) {
                     Rect bb = block.getBoundingBox();
                     float cy = (bb.top + bb.bottom) / 2f * invScale;
                     if (cy < screenH * 0.05f || cy > screenH * 0.92f) continue;
@@ -261,6 +269,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (blocks.isEmpty()) { finish(request); return; }
         java.util.Map<String, String> history = new java.util.LinkedHashMap<>();
         List<OverlayLabelsView.Label> labels = new ArrayList<>();
+        // Share one native ML Kit task per unique string in this frame.
+        java.util.Map<String, com.google.android.gms.tasks.Task<String>> inFrame =
+                new java.util.HashMap<>();
         AtomicInteger remaining = new AtomicInteger(blocks.size());
         for (Text.TextBlock block : blocks) {
             String src = block.getText().trim().replace("\n", " ");
@@ -269,11 +280,17 @@ public class TranslateAccessibilityService extends AccessibilityService {
             r.top = Math.round(r.top * invScale);
             r.right = Math.round(r.right * invScale);
             r.bottom = Math.round(r.bottom * invScale);
+            r.offset(left, top);
             boolean convert = Prefs.priceConvert(this);
             String price = convert
                     ? ShoppingTools.priceLabel(src, Prefs.cnyRate(this)) : null;
             String unit = convert ? ShoppingTools.unitSuffix(src) : "";
             String gloss = Prefs.glossary(this) ? ShoppingTools.glossary(src) : null;
+            if (!containsCjk(src) && price == null) {
+                history.put(src, src);
+                if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
+                continue;
+            }
             if (gloss != null || (price != null && !containsCjk(src))) {
                 String label = gloss != null ? gloss : price;
                 if (gloss != null && price != null) label = gloss + " " + price;
@@ -287,20 +304,25 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 String label = cached + unit
                         + (price != null ? " " + price : "");
                 labels.add(new OverlayLabelsView.Label(r, label));
-                history.put(src, cached);
+                history.put(src, label);
                 if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
             } else if (!modelReady) {
                 waitingForModel = request;
                 ensureModel();
-                if (price != null) labels.add(new OverlayLabelsView.Label(r, price));
+                if (price != null) {
+                    labels.add(new OverlayLabelsView.Label(r, price));
+                    history.put(src, price);
+                }
                 if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
             } else {
-                translator.translate(src)
+                inFrame.computeIfAbsent(src, translator::translate)
                         .addOnSuccessListener(ko -> {
+                            if (!queue.current(request, currentPackage, Prefs.enabled(this))) return;
                             cache.put(src, ko);
-                            history.put(src, ko);
+
                             String label = ko + unit
                                     + (price != null ? " " + price : "");
+                            history.put(src, label);
                             synchronized (labels) {
                                 labels.add(new OverlayLabelsView.Label(r, label));
                             }
@@ -316,7 +338,15 @@ public class TranslateAccessibilityService extends AccessibilityService {
                               java.util.Map<String, String> history) {
         // ML Kit completion listeners execute on the main thread.
         if (safeScreen(request)) {
+            rows.clear();
+            for (java.util.Map.Entry<String, String> e : history.entrySet())
+                rows.add(ShopSettings.row(e.getKey(), e.getValue()));
             showLabels(labels);
+            if (original != null) {
+                original.setText("원문");
+                original.setVisibility(labels.isEmpty() ? View.GONE : View.VISIBLE);
+                compare.setVisibility(rows.isEmpty() ? View.GONE : View.VISIBLE);
+            }
             HistoryStore.addBatch(this, history);
             if (!modelReady && labels.isEmpty()) {
                 Toast.makeText(this, "번역 모델을 확인한 뒤 다시 시도하세요", Toast.LENGTH_SHORT).show();
@@ -355,12 +385,128 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private void hideLabels() {
+        closePicker();
+        rows.clear();
+        if (original != null) {
+            original.setVisibility(View.GONE);
+            compare.setVisibility(View.GONE);
+        }
         if (labelsView != null) labelsView.clearLabels();
+    }
+
+    private android.widget.LinearLayout dock;
+    private TextView original, compare;
+    private View picker;
+    private String optionA = "", optionB = "";
+    private final List<String> rows = new ArrayList<>();
+
+    private TextView chip(String text) {
+        TextView v = new TextView(this);
+        v.setText(text);
+        v.setTextSize(14);
+        v.setTextColor(Color.WHITE);
+        v.setPadding(24, 20, 24, 20);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(42);
+        bg.setColor(Color.rgb(29, 54, 63));
+        v.setBackground(bg);
+        return v;
+    }
+
+    private void closePicker() {
+        if (picker == null) return;
+        try { wm.removeView(picker); } catch (RuntimeException ignored) {}
+        picker = null;
+    }
+
+    private void openPicker() {
+        if (picker != null) { closePicker(); return; }
+        if (rows.isEmpty()) return;
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(26, 24, 26, 24);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(17, 35, 43));
+        bg.setCornerRadius(32);
+        box.setBackground(bg);
+        TextView summary = chip("");
+        summary.setMaxLines(8);
+        summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Runnable refresh = () -> summary.setText("A   " + (optionA.isEmpty() ? "선택 전" : optionA)
+                + "\nB   " + (optionB.isEmpty() ? "선택 전" : optionB));
+        refresh.run();
+        android.widget.LinearLayout actions = new android.widget.LinearLayout(this);
+        java.util.Set<String> checked = new java.util.LinkedHashSet<>();
+        for (String name : new String[]{"A 저장", "B 저장", "초기화", "닫기"}) {
+            TextView button = chip(name);
+            button.setPadding(16, 18, 16, 18);
+            button.setGravity(Gravity.CENTER);
+            actions.addView(button, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
+            button.setOnClickListener(v -> {
+                if ("닫기".equals(name)) { closePicker(); return; }
+                if ("초기화".equals(name)) {
+                    optionA = optionB = "";
+                } else {
+                    if (checked.isEmpty()) {
+                        Toast.makeText(this, "옵션과 가격을 먼저 선택하세요", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String value = android.text.TextUtils.join(" / ", checked);
+                    if ("A 저장".equals(name)) optionA = value; else optionB = value;
+                }
+                closePicker();
+                openPicker();
+            });
+        }
+        box.addView(actions);
+        box.addView(summary);
+        box.addView(chip("비교할 항목을 선택하세요 · 최대 4개"));
+        android.widget.ScrollView list = new android.widget.ScrollView(this);
+        android.widget.LinearLayout items = new android.widget.LinearLayout(this);
+        items.setOrientation(android.widget.LinearLayout.VERTICAL);
+        list.addView(items);
+        for (String row : rows) {
+            android.widget.CheckBox check = new android.widget.CheckBox(this);
+            check.setText(row);
+            check.setTextColor(Color.WHITE);
+            check.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(88, 223, 196)));
+            check.setOnCheckedChangeListener((v, on) -> {
+                if (!on) checked.remove(row);
+                else if (checked.size() < 4) checked.add(row);
+                else v.setChecked(false);
+            });
+            items.addView(check);
+        }
+        box.addView(list, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
+        android.util.DisplayMetrics d = getResources().getDisplayMetrics();
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                Math.min((int)(480 * d.density), (int)(d.widthPixels * .94)),
+                (int)(d.heightPixels * .76), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_SECURE,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.CENTER;
+        try { wm.addView(box, lp); picker = box; }
+        catch (RuntimeException e) { closePicker(); }
     }
 
     private void showFloatingButton() {
         if (floatingButton != null || !Settings.canDrawOverlays(this)) return;
+        dock = new android.widget.LinearLayout(this);
+        original = chip("원문");
+        compare = chip("비교");
+        original.setVisibility(View.GONE);
+        compare.setVisibility(View.GONE);
+        original.setOnClickListener(v -> {
+            if (labelsView == null) return;
+            boolean visible = labelsView.getVisibility() == View.VISIBLE;
+            labelsView.setVisibility(visible ? View.INVISIBLE : View.VISIBLE);
+            original.setText(visible ? "번역" : "원문");
+        });
+        compare.setOnClickListener(v -> openPicker());
         floatingButton = new TextView(this);
+        dock.addView(original);
+        dock.addView(compare);
+        dock.addView(floatingButton);
         updateFloatingButton();
         floatingButton.setTextSize(15);
         floatingButton.setPadding(28, 16, 28, 16);
@@ -419,7 +565,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     if (moved[0] && !held[0] && !Prefs.buttonLock(this)) {
                         lp.x = Math.max(0, drag[2] + dx);
                         lp.y = Math.max(0, drag[3] + dy);
-                        try { wm.updateViewLayout(floatingButton, lp); }
+                        try { wm.updateViewLayout(dock, lp); }
                         catch (Exception ignored) { }
                     }
                     return true;
@@ -441,7 +587,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     return false;
             }
         });
-        try { wm.addView(floatingButton, lp); }
+        try { wm.addView(dock, lp); }
         catch (Exception e) { floatingButton = null; }
     }
 
@@ -464,8 +610,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         Prefs.of(this).unregisterOnSharedPreferenceChangeListener(settings);
         if (bg != null) bg.shutdown();
         if (labelsView != null) { try { wm.removeView(labelsView); } catch (Exception ignored) {} }
-        if (floatingButton != null) { try { wm.removeView(floatingButton); } catch (Exception ignored) {} }
-        labelsView = null; floatingButton = null;
+        if (floatingButton != null) { try { wm.removeView(dock); } catch (Exception ignored) {} }
+        labelsView = null; floatingButton = original = compare = null; dock = null;
         if (recognizer != null) recognizer.close();
         if (translator != null) translator.close();
         cache.evictAll();

@@ -23,7 +23,7 @@ def main():
     tree = ET.parse(app_manifest); root = tree.getroot()
     app = root.find("application")
     have_perm = {e.get(f"{{{ANDROID}}}name") for e in root.findall("uses-permission")}
-    have_child = {(e.tag, e.get(f"{{{ANDROID}}}name")) for e in app}
+    have_child = {(e.tag, e.get(f"{{{ANDROID}}}name")): e for e in app}
     packages = []
     for path in lib_manifests:
         try:
@@ -42,11 +42,20 @@ def main():
             continue
         for child in list(lib_app):
             key = (child.tag, child.get(f"{{{ANDROID}}}name"))
-            if child.tag == "meta-data" and key in have_child:
-                continue
+            clean(child)
             if key[1] and key in have_child:
+                # AndroidX Startup and ML Kit contribute multiple initializers
+                # under the same provider or discovery service across AARs.
+                target = have_child[key]
+                seen = {m.get(f"{{{ANDROID}}}name") for m in target.findall("meta-data")}
+                for meta in child.findall("meta-data"):
+                    name = meta.get(f"{{{ANDROID}}}name")
+                    if name and name not in seen:
+                        target.append(meta)
+                        seen.add(name)
                 continue
-            have_child.add(key); clean(child); app.append(child)
+            have_child[key] = child
+            app.append(child)
     tree.write(out_path, encoding="utf-8", xml_declaration=True)
     print(":".join(sorted(set(packages))))
 
