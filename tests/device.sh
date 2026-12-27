@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+pkg=io.github.warage.autoscreentranslate
+adb wait-for-device
+adb logcat -c
+trap 'adb logcat -d -b crash | tail -100' EXIT
+adb install -r AutoScreenTranslate-*.apk
+adb shell input keyevent 82
+launch() {
+  adb shell am start -W -n "$pkg/.MainActivity" | tee /tmp/start.txt
+  grep -q 'Status: ok' /tmp/start.txt
+  sleep 3
+  adb shell uiautomator dump /sdcard/start.xml
+  adb exec-out cat /sdcard/start.xml > /tmp/view.xml
+  grep -q "$pkg" /tmp/view.xml
+  grep -q '자동 번역' /tmp/view.xml
+  adb shell pidof "$pkg"
+}
+launch
+adb shell am force-stop "$pkg"
+launch
+adb install -r AutoScreenTranslate-*.apk
+launch
+adb shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+adb shell settings put secure enabled_accessibility_services "$pkg/.TranslateAccessibilityService"
+adb shell settings put secure accessibility_enabled 1
+sleep 4
+adb shell dumpsys accessibility > /tmp/accessibility
+grep -i 'TranslateAccessibilityService' /tmp/accessibility | cut -c1-200
+adb shell dumpsys window windows > /tmp/window
+grep -i "$pkg" /tmp/window | head -15 || true
+adb shell pidof "$pkg"
+if adb logcat -b crash -d | grep -q "$pkg"; then exit 1; fi
+echo "Device smoke checks passed"
