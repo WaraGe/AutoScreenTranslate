@@ -35,7 +35,9 @@ final class OverlayLabelsView extends View {
     void setLabels(List<Label> newLabels) {
         labels.clear();
         labels.addAll(newLabels);
+        int alpha = Math.round(255 * Prefs.labelAlpha(getContext()) / 100f);
         bgPaint.setColor(ThemeUtil.labelBg(getContext()));
+        bgPaint.setAlpha(alpha);
         textPaint.setColor(ThemeUtil.labelText(getContext()));
         invalidate();
     }
@@ -52,9 +54,9 @@ final class OverlayLabelsView extends View {
             canvas.drawRoundRect(r, 10f, 10f, borderPaint);
             float availW = Math.max(40f, r.width() - pad * 2);
             float availH = Math.max(24f, r.height() - pad * 2);
-            float size = Math.min(availH * 0.92f, 64f);
+            float size = Math.min(availH * 0.92f, 64f) * Prefs.labelScale(getContext()) / 100f;
             textPaint.setTextSize(size);
-            while (size > 18f && textPaint.measureText(l.text) > availW) {
+            while (size > 14f && textPaint.measureText(l.text) > availW) {
                 size -= 2f;
                 textPaint.setTextSize(size);
             }
