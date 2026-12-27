@@ -1,72 +1,106 @@
-name: Release
-
-# Two ways to release:
-#   1. Push a tag like v0.1.0.
-#   2. Run this workflow manually (Actions -> Release -> Run workflow)
-#      and enter the version, e.g. v0.1.0. The tag and GitHub Release
-#      are created for you.
-# Either way the APK + SHA256 are built and attached to the Release.
-# Version rule: 0.1.0 -> 0.1.1 -> ... -> 0.1.9 -> 0.2.0 (patch rolls at 9).
-# versionCode increases by 1 every release (0.1.0 = 1, 0.1.1 = 2, ...).
-
+name: Signed release
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    paths: [distribution/release.json]
+  pull_request:
+    paths: [distribution/release.json, distribution/signed.patch, tests/device.sh, tests/fixture.sh, tests/Probe.java, .github/workflows/release.yml, tools/publish.sh]
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Release version tag (e.g. v0.1.0)'
-        required: true
-        type: string
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
+concurrency:
+  group: signed-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Resolve version
-        id: version
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="$INPUT_VERSION"
-          else
-            TAG="${{ github.ref_name }}"
-          fi
-          case "$TAG" in v*) ;; *) TAG="v$TAG" ;; esac
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+          distribution: temurin
+      - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - name: Cache ML Kit dependencies
-        uses: actions/cache@v4
+      - id: meta
+        run: |
+          jq -er '"run=" + (.run|tostring)' distribution/release.json >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
         with:
-          path: .deps-cache
-          key: mlkit-deps-${{ hashFiles('tools/fetch_deps.py') }}
-      - name: Install Pillow (icon generation)
-        run: pip install pillow
-      - name: Build APK for release
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: bash build.sh
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+          name: offline-signing
+          run-id: ${{ steps.meta.outputs.run }}
+          github-token: ${{ github.token }}
+          path: input
+      - name: Assemble public signing data and check APK
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r .version distribution/release.json)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          export VERSION
+          mkdir -p build
+          cp input/build/aligned.apk build/
+          echo "$(jq -r .base distribution/release.json)  build/aligned.apk" | sha256sum -c -
+          git apply --no-index --binary distribution/signed.patch
+          apk="AutoScreenTranslate-$VERSION.apk"
+          mv build/aligned.apk "$apk"
+          grep -Fq "AST-SIGNER: 76822943f6c61c19bb0e6e0e657f924f86fb20b51681de451a116115f5fa58f6" distribution/notes.md
+          echo "$(jq -r .sha256 distribution/release.json)  $apk" | sha256sum -c -
+          bash tools/verify-release.sh "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: ${{ steps.version.outputs.tag }}
-          files: |
+          name: signed-apk
+          path: |
             AutoScreenTranslate-*.apk
             AutoScreenTranslate-*.apk.sha256
-          generate_release_notes: true
+  device:
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-apk
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - run: sudo chown "$USER" /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 15
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          disable-animations: true
+          script: bash tests/device.sh
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.repository == 'WaraGe/AutoScreenTranslate'
+    needs: device
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-apk
+      - name: Publish only the verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/publish.sh

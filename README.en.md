@@ -30,7 +30,7 @@ After a pause of about 0.6 seconds, ML Kit reads Chinese text and translates it 
 
 Tap the floating button to pause or resume automatic translation. Long-press to translate the current screen once, even when paused. Settings let you enable other apps, follow the system theme or choose light or dark mode, switch between six icons and check for updates. Automatic checks run daily.
 
-### New in v0.1.1
+### Shopping tools
 
 Enable price and unit conversion, a shopping glossary, translation history, favorites and text-to-speech as needed. Adjust label size and opacity, the delay after scrolling, excluded areas and the floating button position.
 
@@ -47,7 +47,7 @@ Enable price and unit conversion, a shopping glossary, translation history, favo
 
 </div>
 
-The APK uses a debug key for personal sideloading. Updates must carry the same signature.
+The new 0.1.0 uses a fixed release certificate. Save important data and uninstall the old debug build once before installing. Pinduoduo and 1688 are optional. Set screen margins for OCR, switch between original and translated text, and select prices and specs for A/B comparison.
 
 ## Permissions and privacy
 
@@ -67,13 +67,13 @@ Use JDK 17 and Android SDK 35. Gradle is not required.
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
-./build.sh
-# -> AutoScreenTranslate-0.1.0.apk (+ .sha256)
+AST_TEST_ONLY=1 bash build.sh
+# -> AutoScreenTranslate-0.1.0-test.apk (+ .sha256)
 ```
 
 </div>
 
-`tools/fetch_deps.py` retrieves ML Kit libraries from Google Maven. `tools/merge_manifest.py` merges their manifests. GitHub Actions checks pushes and pull requests. Tags such as `v0.1.0` publish the APK and SHA-256 checksum. Each release increments `versionCode`. After 0.1.9 the next version is 0.2.0.
+`tools/fetch_deps.py` retrieves ML Kit libraries from Google Maven. `tools/merge_manifest.py` merges their manifests. GitHub Actions checks pushes and pull requests. See [release signing](docs/signing.md) for the offline release process. Each release increments `versionCode`. After 0.1.9 the next version is 0.2.0.
 
 ## Roadmap
 
