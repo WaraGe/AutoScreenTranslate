@@ -30,7 +30,7 @@ jobs:
       - name: Install Pillow (icon generation)
         run: pip install pillow
       - name: Build APK
-        run: ./build.sh
+        run: bash build.sh
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
