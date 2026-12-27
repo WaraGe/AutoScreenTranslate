@@ -2,7 +2,10 @@
 package io.github.warage.autoscreentranslate;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.GradientDrawable;
@@ -16,7 +19,9 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.EditText;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -42,6 +47,7 @@ public class MainActivity extends Activity {
             "대안 3 (블랙·골드)", "대안 4 (보라)", "대안 5 (타오바오 그린)"};
 
     private TextView modelStatus;
+    private android.speech.tts.TextToSpeech tts;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -183,12 +189,84 @@ public class MainActivity extends Activity {
         root.addView(body("현재 아이콘: " + ICON_NAMES[currentIcon]
                 + "\n아이콘을 누르면 런처 아이콘이 바뀝니다. 잠시 후 반영될 수 있어요."));
 
+
+        root.addView(title("기능 (각각 켜고 끌 수 있어요)"));
+        root.addView(featureSwitch("가격·단위 환산 (위안→원, 斤/克→g, 毫升→ml 등)", Prefs.KEY_PRICE, true));
+        LinearLayout rateRow = new LinearLayout(this);
+        rateRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView rateLabel = body("환율 1위안 = ");
+        EditText rateInput = new EditText(this);
+        rateInput.setText(String.valueOf((int) Prefs.cnyRate(this)));
+        rateInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        rateInput.setTextColor(ThemeUtil.text(this));
+        rateRow.addView(rateLabel);
+        rateRow.addView(rateInput);
+        rateRow.addView(body("원 (직접 입력하는 추정치)"));
+        root.addView(rateRow);
+        root.addView(button("환율 저장", () -> {
+            try {
+                float r = Float.parseFloat(rateInput.getText().toString());
+                if (r > 0 && r < 10000) {
+                    Prefs.of(this).edit().putFloat(Prefs.KEY_CNY_RATE, r).apply();
+                    Toast.makeText(this, "환율 저장: 1위안=" + (int) r + "원",
+                            Toast.LENGTH_SHORT).show();
+                }
+            } catch (Exception ignored) { }
+        }));
+        root.addView(featureSwitch("쇼핑 용어집 (장바구니·쿠폰 등 즉시 번역)",
+                Prefs.KEY_GLOSSARY, true));
+        root.addView(featureSwitch("번역 기록 저장 (이 기기에만, 기본 꺼짐)",
+                Prefs.KEY_HISTORY, false));
+        root.addView(featureSwitch("기록에서 음성 읽어주기 (TTS)", Prefs.KEY_TTS, true));
+        root.addView(featureSwitch("상·하단 영역 번역 제외 (탭바 등)",
+                Prefs.KEY_EXCLUDE_EDGES, true));
+        root.addView(featureSwitch("플로팅 버튼 위치 잠금 (끄면 드래그 이동)",
+                Prefs.KEY_BUTTON_LOCK, false));
+        root.addView(sliderRow("라벨 글자 크기", Prefs.KEY_LABEL_SCALE, 70, 160, "%"));
+        root.addView(sliderRow("라벨 투명도", Prefs.KEY_LABEL_ALPHA, 40, 100, "%"));
+        root.addView(sliderRow("스크롤 멈춤 감지 시간", Prefs.KEY_SCROLL_DELAY,
+                300, 1500, "ms"));
+
+        root.addView(title("번역 기록·즐겨찾기"));
+        if (!Prefs.history(this)) {
+            root.addView(body("기록 저장이 꺼져 있어요. 위에서 켜면 번역한 문장이 "
+                    + "이 기기에만 저장됩니다 (최대 100개)."));
+        } else {
+            java.util.List<HistoryStore.Entry> entries = HistoryStore.load(this);
+            if (entries.isEmpty()) root.addView(body("아직 기록이 없어요."));
+            for (HistoryStore.Entry e : entries) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                Button star = new Button(this);
+                star.setText(e.fav ? "★" : "☆");
+                star.setOnClickListener(v -> {
+                    HistoryStore.toggleFav(this, e.src); buildUi();
+                });
+                row.addView(star);
+                TextView tv = body(e.ko + "\n" + e.src);
+                tv.setLayoutParams(new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                tv.setOnClickListener(v -> copyText(e.ko));
+                row.addView(tv);
+                if (Prefs.tts(this)) {
+                    Button speak = new Button(this);
+                    speak.setText("🔊");
+                    speak.setOnClickListener(v -> speak(e.ko));
+                    row.addView(speak);
+                }
+                root.addView(row);
+            }
+            root.addView(body("문장을 누르면 복사, ★는 즐겨찾기, 🔊는 읽어주기예요."));
+            root.addView(button("기록 전체 삭제", () -> {
+                HistoryStore.clear(this); buildUi();
+            }));
+        }
+
         root.addView(title("Pro (준비 중) 🔒"));
         root.addView(body("핵심 자동 번역은 무료입니다. 아래 Pro 기능은 준비 중이에요.\n"
                 + "🔒 자동 재번역·자막 모드 (영상 자막 따라가기)\n"
                 + "🔒 AI 번역 엔진 (문맥 번역, 본인 API 키)\n"
-                + "🔒 번역 기록·즐겨찾기·내보내기\n"
-                + "🔒 음성 읽어주기 (TTS)\n"
+                + "🔒 기록 내보내기·동기화\n"
                 + "🔒 영역 지정 번역, 만화 모드 (세로쓰기)\n"
                 + "🔒 일본어·영어 등 추가 언어팩"));
         root.addView(button("Pro 출시 알림 받기 (GitHub 릴리즈 구독)", () -> {
@@ -204,6 +282,68 @@ public class MainActivity extends Activity {
                 + "새 버전이 있으면 알려드립니다."));
 
         setContentView(scroll);
+    }
+
+
+    private Switch featureSwitch(String label, String key, boolean def) {
+        Switch sw = new Switch(this);
+        sw.setText(label);
+        sw.setTextColor(ThemeUtil.text(this));
+        sw.setChecked(Prefs.of(this).getBoolean(key, def));
+        sw.setOnCheckedChangeListener((v, on) ->
+                Prefs.of(this).edit().putBoolean(key, on).apply());
+        return sw;
+    }
+
+    private LinearLayout sliderRow(String label, String key, int min, int max,
+                                   String unit) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int cur = Prefs.of(this).getInt(key, key.equals(Prefs.KEY_SCROLL_DELAY)
+                ? 600 : key.equals(Prefs.KEY_LABEL_ALPHA) ? 92 : 100);
+        TextView tv = body(label + ": " + cur + unit);
+        box.addView(tv);
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(max - min);
+        bar.setProgress(Math.max(0, Math.min(max - min, cur - min)));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int prog, boolean user) {
+                int val = min + prog;
+                tv.setText(label + ": " + val + unit);
+                Prefs.of(MainActivity.this).edit().putInt(key, val).apply();
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        box.addView(bar);
+        return box;
+    }
+
+    private void copyText(String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("translation", text));
+            Toast.makeText(this, "복사했어요", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void speak(String text) {
+        if (tts == null) {
+            tts = new android.speech.tts.TextToSpeech(this, status -> {
+                if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                    tts.setLanguage(java.util.Locale.KOREAN);
+                    tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH,
+                            null, "ast");
+                }
+            });
+        } else {
+            tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "ast");
+        }
+    }
+
+    @Override protected void onDestroy() {
+        if (tts != null) { tts.stop(); tts.shutdown(); }
+        super.onDestroy();
     }
 
     private void setLauncherIcon(int idx) {
