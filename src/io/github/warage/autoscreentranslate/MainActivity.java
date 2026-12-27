@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.warage.autoscreentranslate;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.google.mlkit.common.model.DownloadConditions;
+import com.google.mlkit.common.model.RemoteModelManager;
+import com.google.mlkit.nl.translate.TranslateLanguage;
+import com.google.mlkit.nl.translate.TranslateRemoteModel;
+import com.google.mlkit.nl.translate.Translation;
+import com.google.mlkit.nl.translate.Translator;
+import com.google.mlkit.nl.translate.TranslatorOptions;
+
+public class MainActivity extends Activity {
+    private static final String[] ICON_ALIASES = {
+            ".LauncherMain", ".LauncherAlt1", ".LauncherAlt2",
+            ".LauncherAlt3", ".LauncherAlt4", ".LauncherAlt5"};
+    private static final int[] ICON_RES = {
+            R.drawable.ic_launcher_main, R.drawable.ic_launcher_alt1,
+            R.drawable.ic_launcher_alt2, R.drawable.ic_launcher_alt3,
+            R.drawable.ic_launcher_alt4, R.drawable.ic_launcher_alt5};
+    private static final String[] ICON_NAMES = {
+            "메인 (청록 말풍선)", "대안 1 (주황)", "대안 2 (남색)",
+            "대안 3 (블랙·골드)", "대안 4 (보라)", "대안 5 (타오바오 그린)"};
+
+    private TextView modelStatus;
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        buildUi();
+        UpdateChecker.check(this, false);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        buildUi();
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private TextView title(String s) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(17); t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setTextColor(ThemeUtil.text(this));
+        t.setPadding(0, dp(22), 0, dp(8));
+        return t;
+    }
+
+    private TextView body(String s) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(14);
+        t.setTextColor(ThemeUtil.sub(this));
+        t.setPadding(0, 0, 0, dp(8));
+        return t;
+    }
+
+    private Button button(String s, Runnable action) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(ThemeUtil.bg(this));
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(22), dp(26), dp(22), dp(40));
+        scroll.addView(root);
+
+        TextView header = new TextView(this);
+        header.setText("AutoScreenTranslate");
+        header.setTextSize(26); header.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        header.setTextColor(ThemeUtil.text(this));
+        root.addView(header);
+        root.addView(body("스크롤이 멈추면 타오바오 중국어를 한국어로 자동 번역합니다. "
+                + "캡처는 메모리에서만 처리하고 저장·전송하지 않습니다. v"
+                + UpdateChecker.CURRENT_VERSION));
+
+        root.addView(title("시작하기"));
+        root.addView(body("① 아래 권한 2가지를 허용하세요.\n"
+                + "② 번역 모델을 한 번 다운로드하세요.\n"
+                + "③ 타오바오를 열고 스크롤하다 멈추면 자동으로 번역됩니다.\n"
+                + "플로팅 버튼(译→한)으로 언제든 켜고 끌 수 있어요."));
+
+        root.addView(title("자동 번역"));
+        Switch enabled = new Switch(this);
+        enabled.setText("자동 번역 켜기");
+        enabled.setTextColor(ThemeUtil.text(this));
+        enabled.setChecked(Prefs.enabled(this));
+        enabled.setOnCheckedChangeListener((v, on) ->
+                Prefs.of(this).edit().putBoolean(Prefs.KEY_ENABLED, on).apply());
+        root.addView(enabled);
+
+        Switch allApps = new Switch(this);
+        allApps.setText("모든 앱에서 동작 (기본: 타오바오·티몰만)");
+        allApps.setTextColor(ThemeUtil.text(this));
+        allApps.setChecked(Prefs.allApps(this));
+        allApps.setOnCheckedChangeListener((v, on) ->
+                Prefs.of(this).edit().putBoolean(Prefs.KEY_ALL_APPS, on).apply());
+        root.addView(allApps);
+
+        root.addView(title("권한 설정"));
+        root.addView(body("1) 접근성 서비스에서 AutoScreenTranslate를 켜세요. "
+                + "스크롤 멈춤 감지와 화면 캡처에 필요합니다.\n"
+                + "2) 다른 앱 위에 표시를 허용하세요. 번역 라벨과 플로팅 버튼에 필요합니다."));
+        root.addView(button("접근성 설정 열기", () ->
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+        root.addView(button("다른 앱 위에 표시 허용하기", () ->
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())))));
+
+        root.addView(title("번역 모델 (중국어 → 한국어, 온디바이스)"));
+        modelStatus = body("모델 상태 확인 중…");
+        root.addView(modelStatus);
+        root.addView(button("번역 모델 다운로드", this::downloadModel));
+        refreshModelStatus();
+
+        root.addView(title("테마"));
+        RadioGroup themeGroup = new RadioGroup(this);
+        String[][] themes = {{"system", "시스템 자동"}, {"light", "라이트"}, {"dark", "다크"}};
+        for (String[] th : themes) {
+            RadioButton rb = new RadioButton(this);
+            rb.setText(th[1]);
+            rb.setTextColor(ThemeUtil.text(this));
+            rb.setChecked(th[0].equals(Prefs.theme(this)));
+            rb.setOnClickListener(v -> {
+                Prefs.of(this).edit().putString(Prefs.KEY_THEME, th[0]).apply();
+                buildUi();
+            });
+            themeGroup.addView(rb);
+        }
+        root.addView(themeGroup);
+        root.addView(body("테마는 설정 화면과 번역 라벨 색상에 모두 적용됩니다."));
+
+        root.addView(title("런처 아이콘"));
+        LinearLayout iconRow = new LinearLayout(this);
+        iconRow.setOrientation(LinearLayout.HORIZONTAL);
+        int currentIcon = Prefs.of(this).getInt(Prefs.KEY_ICON, 0);
+        for (int i = 0; i < ICON_RES.length; i++) {
+            final int idx = i;
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(ICON_RES[i]);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
+            lp.rightMargin = dp(8);
+            iv.setLayoutParams(lp);
+            if (i == currentIcon) {
+                GradientDrawable border = new GradientDrawable();
+                border.setCornerRadius(dp(14));
+                border.setStroke(dp(3), ThemeUtil.accent());
+                iv.setBackground(border);
+                iv.setPadding(dp(3), dp(3), dp(3), dp(3));
+            }
+            iv.setOnClickListener(v -> setLauncherIcon(idx));
+            iconRow.addView(iv);
+        }
+        root.addView(iconRow);
+        root.addView(body("현재 아이콘: " + ICON_NAMES[currentIcon]
+                + "\n아이콘을 누르면 런처 아이콘이 바뀝니다. 잠시 후 반영될 수 있어요."));
+
+        root.addView(title("Pro (준비 중) 🔒"));
+        root.addView(body("핵심 자동 번역은 무료입니다. 아래 Pro 기능은 준비 중이에요.\n"
+                + "🔒 자동 재번역·자막 모드 (영상 자막 따라가기)\n"
+                + "🔒 AI 번역 엔진 (문맥 번역, 본인 API 키)\n"
+                + "🔒 번역 기록·즐겨찾기·내보내기\n"
+                + "🔒 음성 읽어주기 (TTS)\n"
+                + "🔒 영역 지정 번역, 만화 모드 (세로쓰기)\n"
+                + "🔒 일본어·영어 등 추가 언어팩"));
+        root.addView(button("Pro 출시 알림 받기 (GitHub 릴리즈 구독)", () -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                        "https://github.com/WaraGe/AutoScreenTranslate/releases")));
+            } catch (Exception ignored) { }
+        }));
+
+        root.addView(title("업데이트"));
+        root.addView(button("새 버전 확인", () -> UpdateChecker.check(this, true)));
+        root.addView(body("앱을 열 때 하루 한 번 GitHub 릴리즈를 확인하고, "
+                + "새 버전이 있으면 알려드립니다."));
+
+        setContentView(scroll);
+    }
+
+    private void setLauncherIcon(int idx) {
+        PackageManager pm = getPackageManager();
+        for (int i = 0; i < ICON_ALIASES.length; i++) {
+            pm.setComponentEnabledSetting(
+                    new ComponentName(this, getPackageName() + ICON_ALIASES[i]),
+                    i == idx ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                            : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP);
+        }
+        Prefs.of(this).edit().putInt(Prefs.KEY_ICON, idx).apply();
+        Toast.makeText(this, "아이콘 변경: " + ICON_NAMES[idx], Toast.LENGTH_SHORT).show();
+        buildUi();
+    }
+
+    private void refreshModelStatus() {
+        TranslateRemoteModel model = new TranslateRemoteModel.Builder(
+                TranslateLanguage.CHINESE).build();
+        RemoteModelManager.getInstance().isModelDownloaded(model)
+                .addOnSuccessListener(downloaded -> {
+                    if (modelStatus != null) modelStatus.setText(downloaded
+                            ? "중국어 번역 모델 다운로드 완료. 오프라인 번역 가능"
+                            : "모델이 아직 없습니다. 아래 버튼으로 다운로드하세요 (수십 MB, Wi-Fi 권장)");
+                })
+                .addOnFailureListener(e -> {
+                    if (modelStatus != null) modelStatus.setText("모델 상태 확인 실패");
+                });
+    }
+
+    private void downloadModel() {
+        Translator translator = Translation.getClient(new TranslatorOptions.Builder()
+                .setSourceLanguage(TranslateLanguage.CHINESE)
+                .setTargetLanguage(TranslateLanguage.KOREAN)
+                .build());
+        if (modelStatus != null) modelStatus.setText("모델 다운로드 중…");
+        translator.downloadModelIfNeeded(new DownloadConditions.Builder().build())
+                .addOnSuccessListener(v -> {
+                    Toast.makeText(this, "번역 모델 준비 완료", Toast.LENGTH_SHORT).show();
+                    refreshModelStatus();
+                    translator.close();
+                })
+                .addOnFailureListener(e -> {
+                    Toast.makeText(this, "다운로드 실패. 네트워크를 확인하세요",
+                            Toast.LENGTH_LONG).show();
+                    refreshModelStatus();
+                    translator.close();
+                });
+    }
+}
