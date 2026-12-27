@@ -77,7 +77,9 @@ final class UpdateChecker {
                 final String download = apkUrl.isEmpty() ? pageUrl : apkUrl;
                 android.os.Handler main =
                         new android.os.Handler(android.os.Looper.getMainLooper());
-                if (isNewer(tag, CURRENT_VERSION)) {
+                // The original debug releases reused these version numbers.
+                boolean stable = json.optString("body", "").contains("AST-SIGNER: 76822943f6c61c19bb0e6e0e657f924f86fb20b51681de451a116115f5fa58f6");
+                if (stable && isNewer(tag, CURRENT_VERSION)) {
                     main.post(() -> showDialog(ctx, tag, download, pageUrl));
                 } else if (manual) {
                     main.post(() -> Toast.makeText(ctx,
@@ -95,6 +97,10 @@ final class UpdateChecker {
     }
 
     private static void showDialog(Context ctx, String version, String download, String page) {
+        if (ctx instanceof android.app.Activity) {
+            android.app.Activity activity = (android.app.Activity) ctx;
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+        }
         new AlertDialog.Builder(ctx)
                 .setTitle("새 버전 v" + version)
                 .setMessage("AutoScreenTranslate v" + version

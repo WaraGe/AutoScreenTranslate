@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# A separate, local-only target. No store login or real shopping data.
+tools="$ANDROID_HOME/build-tools/35.0.0"
+jar="$ANDROID_HOME/platforms/android-35/android.jar"
+dir=$(mktemp -d)
+cp tests/Probe.java "$dir/"
+cd "$dir"
+cat > AndroidManifest.xml <<'EOF'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.ast.fixture">
+  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+  <instrumentation android:name=".Probe" android:targetPackage="test.ast.fixture" />
+  <application android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <activity android:name=".Shop" android:exported="true"/>
+  </application>
+</manifest>
+EOF
+cat > Shop.java <<'EOF'
+package test.ast.fixture;
+public class Shop extends android.app.Activity {
+    protected void onCreate(android.os.Bundle b) {
+        super.onCreate(b);
+        android.widget.TextView t = new android.widget.TextView(this);
+        t.setGravity(17);
+        t.setTextSize(34);
+        t.setTextColor(0xff111111);
+        t.setBackgroundColor(0xffffffff);
+        t.setText("购物车\\n\\n¥ 299.00\\n\\n12GB + 256GB".replace("\\n", "\n"));
+        setContentView(t);
+    }
+}
+EOF
+javac --release 8 -cp "$jar" Shop.java Probe.java
+"$tools/d8" --min-api 30 --lib "$jar" Shop.class Probe.class
+"$tools/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o shop.apk
+zip -q shop.apk classes.dex
+keytool -genkeypair -keystore fixture.p12 -storepass android -keypass android -alias fixture -keyalg RSA -validity 1 -dname CN=Test
+"$tools/apksigner" sign --ks fixture.p12 --ks-pass pass:android shop.apk
+adb install --no-incremental -r shop.apk
