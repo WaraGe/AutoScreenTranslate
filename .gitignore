@@ -1,0 +1,12 @@
+build/
+.deps-cache/
+*.apk
+*.apk.sha256
+*.keystore
+local.properties
+*.idsig
+
+# Generated launcher icons (source: tools/generate_icons.py)
+res/drawable-nodpi/*.png
+assets/*.png
+assets/icons/*.png
