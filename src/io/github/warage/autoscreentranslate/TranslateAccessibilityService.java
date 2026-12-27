@@ -16,6 +16,7 @@ import android.provider.Settings;
 import android.util.LruCache;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -52,7 +53,6 @@ import java.util.concurrent.atomic.AtomicInteger;
  * models run on-device. A screen containing a password field is skipped.
  */
 public class TranslateAccessibilityService extends AccessibilityService {
-    private static final long SCROLL_STOP_MS = 600;
     private static final int MAX_BLOCKS = 40;
     private static final int OCR_MAX_WIDTH = 1200;
     private static final Set<String> TARGET_PACKAGES = new HashSet<>();
@@ -105,10 +105,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             hideLabels(); // scrolling again: clear immediately
             handler.removeCallbacks(scrollStopped);
-            handler.postDelayed(scrollStopped, SCROLL_STOP_MS);
+            handler.postDelayed(scrollStopped, Prefs.scrollDelay(this));
         } else if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             handler.removeCallbacks(scrollStopped);
-            handler.postDelayed(scrollStopped, SCROLL_STOP_MS + 300);
+            handler.postDelayed(scrollStopped, Prefs.scrollDelay(this) + 300);
         }
     }
 
@@ -174,7 +174,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 : shot;
         InputImage image = InputImage.fromBitmap(ocrBitmap, 0);
         recognizer.process(image)
-                .addOnSuccessListener(text -> translateBlocks(text, 1f / scale))
+                .addOnSuccessListener(text -> translateBlocks(text, 1f / scale, shot.getHeight()))
                 .addOnFailureListener(e -> busy = false)
                 .addOnCompleteListener(t -> {
                     if (ocrBitmap != shot) ocrBitmap.recycle();
@@ -192,11 +192,18 @@ public class TranslateAccessibilityService extends AccessibilityService {
         return h;
     }
 
-    private void translateBlocks(Text text, float invScale) {
+    private void translateBlocks(Text text, float invScale, int screenH) {
         List<Text.TextBlock> blocks = new ArrayList<>();
         for (Text.TextBlock block : text.getTextBlocks()) {
             String s = block.getText().trim();
-            if (s.length() >= 2 && containsCjk(s) && block.getBoundingBox() != null) {
+            boolean priceOnly = Prefs.priceConvert(this) && ShoppingTools.looksLikePrice(s);
+            if (s.length() >= 2 && (containsCjk(s) || priceOnly)
+                    && block.getBoundingBox() != null) {
+                if (Prefs.excludeEdges(this)) {
+                    Rect bb = block.getBoundingBox();
+                    float cy = (bb.top + bb.bottom) / 2f * invScale;
+                    if (cy < screenH * 0.05f || cy > screenH * 0.92f) continue;
+                }
                 blocks.add(block);
                 if (blocks.size() >= MAX_BLOCKS) break;
             }
@@ -218,16 +225,35 @@ public class TranslateAccessibilityService extends AccessibilityService {
             r.top = Math.round(r.top * invScale);
             r.right = Math.round(r.right * invScale);
             r.bottom = Math.round(r.bottom * invScale);
+            boolean convert = Prefs.priceConvert(this);
+            String price = convert
+                    ? ShoppingTools.priceLabel(src, Prefs.cnyRate(this)) : null;
+            String unit = convert ? ShoppingTools.unitSuffix(src) : "";
+            String gloss = Prefs.glossary(this) ? ShoppingTools.glossary(src) : null;
+            if (gloss != null || (price != null && !containsCjk(src))) {
+                String label = gloss != null ? gloss : price;
+                if (gloss != null && price != null) label = gloss + " " + price;
+                labels.add(new OverlayLabelsView.Label(r, label));
+                HistoryStore.add(this, src, label);
+                if (remaining.decrementAndGet() == 0) finishLabels(labels);
+                continue;
+            }
             String cached = cache.get(src);
             if (cached != null) {
-                labels.add(new OverlayLabelsView.Label(r, cached));
+                String label = cached + unit
+                        + (price != null ? " " + price : "");
+                labels.add(new OverlayLabelsView.Label(r, label));
+                HistoryStore.add(this, src, cached);
                 if (remaining.decrementAndGet() == 0) finishLabels(labels);
             } else {
                 translator.translate(src)
                         .addOnSuccessListener(ko -> {
                             cache.put(src, ko);
+                            HistoryStore.add(this, src, ko);
+                            String label = ko + unit
+                                    + (price != null ? " " + price : "");
                             synchronized (labels) {
-                                labels.add(new OverlayLabelsView.Label(r, ko));
+                                labels.add(new OverlayLabelsView.Label(r, label));
                             }
                         })
                         .addOnCompleteListener(t -> {
@@ -298,7 +324,41 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.BOTTOM | Gravity.END;
-        lp.x = 24; lp.y = 160;
+        lp.x = Prefs.of(this).getInt(Prefs.KEY_BTN_X, 24);
+        lp.y = Prefs.of(this).getInt(Prefs.KEY_BTN_Y, 160);
+        final int[] drag = new int[4]; // downX, downY, startX, startY
+        final boolean[] moved = {false};
+        floatingButton.setOnTouchListener((v, e) -> {
+            if (Prefs.buttonLock(this)) return false;
+            switch (e.getAction()) {
+                case MotionEvent.ACTION_DOWN:
+                    drag[0] = (int) e.getRawX(); drag[1] = (int) e.getRawY();
+                    drag[2] = lp.x; drag[3] = lp.y; moved[0] = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    int dx = drag[0] - (int) e.getRawX();
+                    int dy = drag[1] - (int) e.getRawY();
+                    if (Math.abs(dx) + Math.abs(dy) > 24) moved[0] = true;
+                    if (moved[0]) {
+                        lp.x = Math.max(0, drag[2] + dx);
+                        lp.y = Math.max(0, drag[3] + dy);
+                        try { wm.updateViewLayout(floatingButton, lp); }
+                        catch (Exception ignored) { }
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (moved[0]) {
+                        Prefs.of(this).edit()
+                                .putInt(Prefs.KEY_BTN_X, lp.x)
+                                .putInt(Prefs.KEY_BTN_Y, lp.y).apply();
+                    } else {
+                        v.performClick();
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
         try { wm.addView(floatingButton, lp); }
         catch (Exception e) { floatingButton = null; }
     }
