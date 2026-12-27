@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.warage.autoscreentranslate;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Shopping helpers (v0.1.1, toggleable): built-in Taobao glossary for short
+ * UI words ML Kit often mangles, CNY->KRW price labels, and Chinese unit
+ * conversion. All offline; the exchange rate is a user-set estimate.
+ */
+final class ShoppingTools {
+    private static final Map<String, String> GLOSSARY = new HashMap<>();
+    static {
+        String[][] words = {
+            {"加入购物车", "장바구니 담기"}, {"立即购买", "바로 구매"},
+            {"领券购买", "쿠폰 받고 구매"}, {"优惠券", "쿠폰"}, {"领券", "쿠폰 받기"},
+            {"包邮", "무료배송"}, {"运费", "배송비"}, {"快递", "택배"},
+            {"发货", "발송"}, {"已发货", "발송됨"}, {"待发货", "발송 대기"},
+            {"收货", "수령"}, {"确认收货", "수령 확인"}, {"退款", "환불"},
+            {"退货", "반품"}, {"换货", "교환"}, {"七天无理由", "7일 무료 반품"},
+            {"退货运费险", "반품 배송비 보험"}, {"客服", "고객센터"},
+            {"联系客服", "판매자 문의"}, {"店铺", "상점"}, {"进店", "상점 들어가기"},
+            {"收藏", "찜"}, {"已收藏", "찜함"}, {"关注", "팔로우"},
+            {"评价", "리뷰"}, {"好评", "좋은 평가"}, {"差评", "나쁜 평가"},
+            {"销量", "판매량"}, {"已售", "판매됨"}, {"库存", "재고"},
+            {"现货", "재고 있음"}, {"预售", "예약판매"}, {"缺货", "품절"},
+            {"颜色", "색상"}, {"尺码", "사이즈"}, {"规格", "옵션/규격"},
+            {"数量", "수량"}, {"价格", "가격"}, {"原价", "정가"},
+            {"活动价", "행사가"}, {"到手价", "실구매가"}, {"满减", "금액 할인"},
+            {"折扣", "할인"}, {"秒杀", "타임세일"}, {"限时", "기간 한정"},
+            {"新品", "신상품"}, {"热卖", "인기상품"}, {"推荐", "추천"},
+            {"详情", "상세정보"}, {"参数", "스펙"}, {"材质", "소재"},
+            {"品牌", "브랜드"}, {"产地", "원산지"}, {"正品", "정품"},
+            {"假一赔十", "가품 시 10배 보상"}, {"官方", "공식"},
+            {"旗舰店", "공식 플래그십 스토어"}, {"专卖店", "전문점"},
+            {"购物车", "장바구니"}, {"结算", "결제하기"}, {"提交订单", "주문 제출"},
+            {"付款", "결제"}, {"待付款", "결제 대기"}, {"订单", "주문"},
+            {"我的订单", "내 주문"}, {"地址", "주소"}, {"收货地址", "배송지"},
+            {"搜索", "검색"}, {"筛选", "필터"}, {"排序", "정렬"},
+            {"综合", "종합순"}, {"价格从低到高", "가격 낮은순"},
+            {"价格从高到低", "가격 높은순"}, {"销量优先", "판매량순"},
+            {"好评优先", "평점순"}, {"免费", "무료"}, {"赠品", "사은품"},
+            {"买一送一", "1+1"}, {"第二件半价", "두 번째 반값"},
+            {"大号", "라지"}, {"中号", "미디엄"}, {"小号", "스몰"},
+            {"均码", "프리사이즈"}, {"加厚", "두꺼운"}, {"加绒", "기모"},
+            {"纯棉", "순면"}, {"防水", "방수"}, {"透气", "통기성"},
+            {"轻便", "가벼움"}, {"耐用", "튼튼함"}, {"高品质", "고품질"},
+            {"下单", "주문하기"}, {"催发货", "발송 재촉"}, {"物流", "배송 조회"},
+            {"签收", "수령 완료"}, {"好评返现", "리뷰 캐시백"},
+            {"晒单", "구매 인증"}, {"问大家", "구매자 Q&A"},
+            {"宝贝", "상품"}, {"亲", "고객님"}, {"商家", "판매자"},
+            {"平台", "플랫폼"}, {"保证金", "보증금"}, {"极速退款", "빠른 환불"},
+        };
+        for (String[] w : words) GLOSSARY.put(w[0], w[1]);
+    }
+
+    private ShoppingTools() {}
+
+    /** Exact glossary hit for short UI text, or null. */
+    static String glossary(String src) {
+        String s = src.trim().replace(" ", "");
+        return GLOSSARY.get(s);
+    }
+
+    // ¥99 / ￥1,299 / 99元 / 1.2万元 / RMB 99 / 99RMB / CNY99 / 人民币99 / 99块钱
+    private static final Pattern PRICE = Pattern.compile(
+            "(?:[¥￥]|(?i:RMB|CNY)|人民币)\\s*(\\d[\\d,]*(?:\\.\\d{1,2})?)\\s*(万)?"
+            + "|(\\d[\\d,]*(?:\\.\\d{1,2})?)\\s*(万)?\\s*(?:元|(?i:RMB|CNY)|人民币|块钱)");
+
+    /** "¥99" -> "≈18,810원" using the user-set rate; null if no price. */
+    static String priceLabel(String src, float rate) {
+        Matcher m = PRICE.matcher(src);
+        if (!m.find()) return null;
+        String num = m.group(1) != null ? m.group(1) : m.group(3);
+        boolean wan = m.group(2) != null || m.group(4) != null;
+        try {
+            double cny = Double.parseDouble(num.replace(",", ""));
+            if (wan) cny *= 10_000;
+            if (cny <= 0 || cny > 10_000_000) return null;
+            long krw = Math.round(cny * rate / 10.0) * 10;
+            return "≈" + String.format("%,d", krw) + "원";
+        } catch (NumberFormatException e) { return null; }
+    }
+
+    static boolean looksLikePrice(String src) {
+        return PRICE.matcher(src).find();
+    }
+
+    // Chinese shopping units, longest first so 千克 wins over 克 and
+    // 平方米/厘米/毫米 win over 米. Optional range: "1-2斤", "500~1000克".
+    private static final Pattern UNIT = Pattern.compile(
+            "(\\d[\\d,]*(?:\\.\\d+)?)(?:\\s*[-~～]\\s*(\\d[\\d,]*(?:\\.\\d+)?))?"
+            + "\\s*(千克|公斤|克|毫升|升|平方米|厘米|毫米|米|斤|两)");
+
+    /**
+     * Append unit conversions found in the block, e.g.
+     * "净重1.5公斤" -> " (1500g)", "500毫升" -> " (500ml)",
+     * "长30厘米" -> " (30cm)". Shares the price-conversion toggle.
+     */
+    static String unitSuffix(String src) {
+        Matcher m = UNIT.matcher(src);
+        StringBuilder out = new StringBuilder();
+        int count = 0;
+        while (m.find() && count < 4) {
+            String unit = m.group(3);
+            double lo = parseNum(m.group(1));
+            String conv = convert(lo, unit);
+            if (m.group(2) != null) {
+                conv = convertRange(lo, parseNum(m.group(2)), unit);
+            }
+            if (conv == null || out.indexOf(conv) >= 0) continue;
+            out.append(count == 0 ? " (" : ", ").append(conv);
+            count++;
+        }
+        return count == 0 ? "" : out.append(")").toString();
+    }
+
+    private static double parseNum(String s) {
+        return Double.parseDouble(s.replace(",", ""));
+    }
+
+    /** Convert one value to a familiar unit label, or null to skip. */
+    private static String convert(double v, String unit) {
+        if (v <= 0) return null;
+        switch (unit) {
+            case "斤": return grams(v * 500);
+            case "两": return grams(v * 50);
+            case "克": return grams(v);
+            case "千克": case "公斤": return grams(v * 1000);
+            case "毫升": return volume(v);
+            case "升": return volume(v * 1000);
+            case "厘米": return trimNum(v) + "cm";
+            case "毫米": return trimNum(v) + "mm";
+            case "米": return trimNum(v) + "m";
+            case "平方米": return trimNum(v) + "㎡";
+            default: return null;
+        }
+    }
+
+    private static String convertRange(double lo, double hi, String unit) {
+        String a = convert(lo, unit), b = convert(hi, unit);
+        if (a == null || b == null) return null;
+        // Same trailing unit label: "500g-1000g" -> "500-1000g".
+        int i = a.length();
+        while (i > 0 && !Character.isDigit(a.charAt(i - 1))) i--;
+        if (i < a.length() && b.endsWith(a.substring(i))) {
+            return a.substring(0, i) + "-" + b;
+        }
+        return a + "-" + b;
+    }
+
+    /** Grams up to 10kg (familiar for food), kg above that. */
+    private static String grams(double g) {
+        if (g >= 10_000) return trimNum(g / 1000) + "kg";
+        return trimNum(g) + "g";
+    }
+
+    /** Millilitres below 1L, litres above. */
+    private static String volume(double ml) {
+        if (ml >= 1000) return trimNum(ml / 1000) + "L";
+        return trimNum(ml) + "ml";
+    }
+
+    private static String trimNum(double v) {
+        if (v == Math.floor(v)) return String.format("%,d", (long) v);
+        return String.valueOf(Math.round(v * 100) / 100.0);
+    }
+}
