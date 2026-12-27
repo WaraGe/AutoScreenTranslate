@@ -3,7 +3,7 @@ set -euo pipefail
 pkg=io.github.warage.autoscreentranslate
 adb wait-for-device
 adb logcat -c
-trap 'adb shell dumpsys window windows | grep -E "mCurrentFocus|mFrame|TouchableRegion" | tail -45; adb logcat -d | grep -E "occlusion|obscur|Untrusted|ShopProbe" | tail -35; adb logcat -d -s ShopProbe AndroidRuntime MLKit | tail -80; adb logcat -d -b crash | tail -100' EXIT
+trap 'set +e; adb shell dumpsys window windows | grep -E "mCurrentFocus|mFrame|TouchableRegion" | tail -45; adb logcat -d | grep -E "occlusion|obscur|Untrusted|ShopProbe" | tail -35; adb logcat -d -s ShopProbe AndroidRuntime MLKit TextRecognizer NativePipeline | tail -80; adb logcat -d -b crash | tail -100' EXIT
 adb install --no-incremental -r AutoScreenTranslate-*.apk
 adb shell input keyevent 82
 launch() {
@@ -31,6 +31,7 @@ launch
 bash tests/fixture.sh
 adb shell wm size 1080x2400
 adb shell wm density 360
+sleep 3
 adb shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 adb shell settings put secure enabled_accessibility_services "$pkg/.TranslateAccessibilityService"
 adb shell settings put secure accessibility_enabled 1

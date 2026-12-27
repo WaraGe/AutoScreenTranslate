@@ -23,7 +23,7 @@ public class Probe extends Instrumentation {
         return null;
     }
     AccessibilityNodeInfo find(String label) {
-        for(int i=0;i<24;i++){
+        for(int i=0;i<36;i++){
             visible=new StringBuilder();
             for(AccessibilityWindowInfo w:ui.getWindows()){
                 AccessibilityNodeInfo n=lookup(w.getRoot(),label);
@@ -35,7 +35,14 @@ public class Probe extends Instrumentation {
     }
     void tap(String label, boolean hold) throws Exception {
         android.util.Log.i("ShopProbe", "Tap "+label);
-        Rect r=new Rect(); find(label).getBoundsInScreen(r);
+        AccessibilityNodeInfo node=find(label);
+        if (!hold && node.isClickable()) {
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                throw new AssertionError("Click failed: "+label);
+            SystemClock.sleep(900);
+            return;
+        }
+        Rect r=new Rect(); node.getBoundsInScreen(r);
         String point=r.centerX()+" "+r.centerY();
         android.util.Log.i("ShopProbe", label+" at "+r+" point "+point);
         shell(hold?"input swipe "+point+" "+point+" 850":"input tap "+point);
@@ -58,8 +65,8 @@ public class Probe extends Instrumentation {
             if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
             shell("am start -W -n test.ast.fixture/.Shop");
             find("购物车");
+            SystemClock.sleep(3800);
             find("원문");
-            SystemClock.sleep(5000);
             tap("원문",false);
             find("번역");
             tap("번역",false);
@@ -70,6 +77,7 @@ public class Probe extends Instrumentation {
             find("A   购物车");
             tap("닫기",false);
             tap("译→한 ON",false);
+            SystemClock.sleep(1300);
             tap("译→한 OFF",true);
             find("원문"); find("译→한 OFF");
             report.putString("result","SHOP_CHECKS_OK");

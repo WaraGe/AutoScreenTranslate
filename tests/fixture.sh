@@ -26,12 +26,16 @@ public class Shop extends android.app.Activity {
         t.setTextColor(0xff111111);
         t.setBackgroundColor(0xffffffff);
         t.setText("购物车\\n\\n¥ 299.00\\n\\n12GB + 256GB".replace("\\n", "\n"));
-        setContentView(t);
+        android.widget.ScrollView list = new android.widget.ScrollView(this);
+        t.setHeight(getResources().getDisplayMetrics().heightPixels + 180);
+        list.addView(t);
+        setContentView(list);
+        list.postDelayed(() -> list.scrollTo(0, 130), 1800);
     }
 }
 EOF
 javac --release 8 -cp "$jar" Shop.java Probe.java
-"$tools/d8" --min-api 30 --lib "$jar" Shop.class Probe.class
+"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Probe.class
 "$tools/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o shop.apk
 zip -q shop.apk classes.dex
 keytool -genkeypair -keystore fixture.p12 -storepass android -keypass android -alias fixture -keyalg RSA -validity 1 -dname CN=Test
