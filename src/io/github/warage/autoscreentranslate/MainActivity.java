@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
         root.addView(body("① 아래 권한 2가지를 허용하세요.\n"
                 + "② 번역 모델을 한 번 다운로드하세요.\n"
                 + "③ 타오바오를 열고 스크롤하다 멈추면 자동으로 번역됩니다.\n"
-                + "플로팅 버튼(译→한)으로 언제든 켜고 끌 수 있어요."));
+                + "플로팅 버튼(译→한)을 짧게 누르면 자동 번역을 켜고 끕니다.\n길게 누르면 OFF 상태에서도 현재 화면만 번역합니다."));
 
         root.addView(title("자동 번역"));
         Switch enabled = new Switch(this);

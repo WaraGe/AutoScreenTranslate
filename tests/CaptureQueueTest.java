@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.warage.autoscreentranslate;
+
+public final class CaptureQueueTest {
+    public static void main(String[] args) {
+        CaptureQueue q = new CaptureQueue();
+        CaptureQueue.Request a = q.schedule("shop", false);
+        assert q.start(a) == a;
+        assert q.current(a, "shop", true);
+        assert !q.current(a, "other", true);
+        assert !q.current(a, "shop", false);
+        CaptureQueue.Request b = q.schedule("shop", false);
+        assert !q.current(a, "shop", true);
+        assert q.start(b) == null;
+        CaptureQueue.Request c = q.schedule("shop", false);
+        assert q.start(c) == null;
+        assert q.finish(a) == c;
+        assert q.start(c) == c;
+        assert q.finish(a) == null;
+        CaptureQueue.Request d = q.schedule("shop", false);
+        assert q.start(d) == null;
+        q.invalidate();
+        assert q.finish(c) == null;
+        assert q.start(d) == null;
+        CaptureQueue.Request once = q.schedule("shop", true);
+        assert q.current(once, "shop", false);
+        assert q.start(once) == once;
+        CaptureQueue.Request delayed = q.schedule("shop", false);
+        assert q.finish(once) == null; // replacement still debouncing
+        assert q.start(delayed) == delayed;
+        assert q.finish(delayed) == null;
+        q.invalidate();
+        assert !q.current(delayed, "shop", true);
+        System.out.println("CaptureQueueTest passed");
+    }
+}

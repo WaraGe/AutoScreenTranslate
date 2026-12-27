@@ -39,7 +39,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -62,23 +62,26 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Executor bg = Executors.newSingleThreadExecutor();
+    private ExecutorService bg;
     /** In-memory only; dies with the process. Never persisted. */
     private final LruCache<String, String> cache = new LruCache<>(300);
 
     private TextRecognizer recognizer;
     private Translator translator;
-    private volatile boolean modelReady = false;
-    private volatile boolean busy = false;
-    private volatile long lastScreenHash = 0;
+    private boolean modelReady;
+    private boolean downloading;
+    private CaptureQueue.Request waitingForModel;
     private String currentPackage = "";
 
     private WindowManager wm;
     private OverlayLabelsView labelsView;
     private TextView floatingButton;
-    private final Runnable scrollStopped = this::captureAndTranslate;
+
 
     @Override protected void onServiceConnected() {
+        connected = true;
+        bg = Executors.newSingleThreadExecutor();
+        Prefs.of(this).registerOnSharedPreferenceChangeListener(settings);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         recognizer = TextRecognition.getClient(
                 new ChineseTextRecognizerOptions.Builder().build());
@@ -87,40 +90,84 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 .setTargetLanguage(TranslateLanguage.KOREAN)
                 .build();
         translator = Translation.getClient(opts);
-        translator.downloadModelIfNeeded(new DownloadConditions.Builder().build())
-                .addOnSuccessListener(v -> modelReady = true)
-                .addOnFailureListener(e -> modelReady = false);
+        modelReady = downloading = false;
+        ensureModel();
         showFloatingButton();
+    }
+
+    private void ensureModel() {
+        if (downloading || modelReady) return;
+        downloading = true;
+        Translator client = translator;
+        client.downloadModelIfNeeded(new DownloadConditions.Builder().build())
+                .addOnCompleteListener(task -> {
+                    if (!connected || client != translator) return;
+                    downloading = false;
+                    modelReady = task.isSuccessful();
+                    CaptureQueue.Request pending = waitingForModel;
+                    waitingForModel = null;
+                    if (modelReady && queue.current(pending, currentPackage, Prefs.enabled(this))) {
+                        request(pending.manual, 400);
+                    }
+                });
+    }
+
+    private final CaptureQueue queue = new CaptureQueue();
+    private Runnable scheduled;
+    private boolean connected;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener settings =
+            (prefs, key) -> {
+                if (Prefs.KEY_ENABLED.equals(key) || Prefs.KEY_ALL_APPS.equals(key)) {
+                    cancelScreen();
+                    updateFloatingButton();
+                }
+            };
+
+    private void cancelScreen() {
+        queue.invalidate();
+        waitingForModel = null;
+        if (scheduled != null) handler.removeCallbacks(scheduled);
+        scheduled = null;
+        hideLabels();
+    }
+
+    private void request(boolean manual, int delay) {
+        cancelScreen();
+        if (!connected || (!manual && !Prefs.enabled(this)) || !isTargetApp(currentPackage)) return;
+        CaptureQueue.Request r = queue.schedule(currentPackage, manual);
+        scheduled = () -> begin(r);
+        handler.postDelayed(scheduled, delay);
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         CharSequence pkg = event.getPackageName();
-        if (pkg != null) currentPackage = pkg.toString();
-        if (getPackageName().equals(currentPackage)) { hideLabels(); return; }
-        if (!Prefs.enabled(this) || !isTargetApp(currentPackage)) {
-            handler.removeCallbacks(scrollStopped);
-            hideLabels();
+        if (pkg == null) return;
+        int type = event.getEventType();
+        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            if (event.isPassword() && currentPackage.contentEquals(pkg)) cancelScreen();
             return;
         }
-        if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-            hideLabels(); // scrolling again: clear immediately
-            handler.removeCallbacks(scrollStopped);
-            handler.postDelayed(scrollStopped, Prefs.scrollDelay(this));
-        } else if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            handler.removeCallbacks(scrollStopped);
-            handler.postDelayed(scrollStopped, Prefs.scrollDelay(this) + 300);
+        currentPackage = pkg.toString();
+        if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            request(false, Prefs.scrollDelay(this));
+        } else if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            request(false, Prefs.scrollDelay(this) + 300);
         }
     }
 
     private boolean isTargetApp(String pkg) {
-        return Prefs.allApps(this) || TARGET_PACKAGES.contains(pkg);
+        return !pkg.isEmpty() && !getPackageName().equals(pkg)
+                && (Prefs.allApps(this) || TARGET_PACKAGES.contains(pkg));
     }
 
-    private boolean passwordFieldVisible() {
+    private boolean safeScreen(CaptureQueue.Request r) {
+        if (!connected || !queue.current(r, currentPackage, Prefs.enabled(this))
+                || !isTargetApp(r.pkg) || !Settings.canDrawOverlays(this)) return false;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return false;
-        try { return hasPassword(root, 0); }
-        finally { root.recycle(); }
+        try {
+            return r.pkg.equals(String.valueOf(root.getPackageName())) && !hasPassword(root, 0);
+        } finally { root.recycle(); }
     }
 
     private boolean hasPassword(AccessibilityNodeInfo node, int depth) {
@@ -137,62 +184,65 @@ public class TranslateAccessibilityService extends AccessibilityService {
         return false;
     }
 
-    private void captureAndTranslate() {
-        if (busy || !Prefs.enabled(this) || !isTargetApp(currentPackage)) return;
-        if (passwordFieldVisible()) return; // never capture password screens
-        if (!Settings.canDrawOverlays(this)) return;
-        busy = true;
-        takeScreenshot(Display.DEFAULT_DISPLAY, bg, new TakeScreenshotCallback() {
-            @Override public void onSuccess(ScreenshotResult result) {
-                Bitmap shot = null;
-                try {
-                    HardwareBuffer buffer = result.getHardwareBuffer();
-                    Bitmap hw = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
-                    if (hw != null) {
-                        shot = hw.copy(Bitmap.Config.ARGB_8888, false);
-                        hw.recycle();
+    private void finish(CaptureQueue.Request r) {
+        CaptureQueue.Request next = queue.finish(r);
+        if (next != null) handler.post(() -> begin(next));
+    }
+
+    private void begin(CaptureQueue.Request r) {
+        if (queue.start(r) == null) return;
+        if (!safeScreen(r)) { finish(r); return; }
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, bg, new TakeScreenshotCallback() {
+                @Override public void onSuccess(ScreenshotResult result) {
+                    Bitmap copy = null;
+                    try (HardwareBuffer buffer = result.getHardwareBuffer()) {
+                        Bitmap hw = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
+                        if (hw != null) {
+                            try { copy = hw.copy(Bitmap.Config.ARGB_8888, false); }
+                            finally { hw.recycle(); }
+                        }
+                    } catch (RuntimeException ignored) { }
+                    if (copy == null) {
+                        handler.post(() -> finish(r));
+                        return;
                     }
-                    buffer.close();
-                } catch (Exception ignored) { }
-                if (shot == null) { busy = false; return; }
-                processShot(shot); // recycles the bitmap when done
-            }
-            @Override public void onFailure(int errorCode) { busy = false; }
-        });
+                    Bitmap shot = copy;
+                    int height = shot.getHeight();
+                    float scale = Math.min(1f, (float) OCR_MAX_WIDTH / shot.getWidth());
+                    Bitmap input = scale < 1f ? Bitmap.createScaledBitmap(shot,
+                            Math.round(shot.getWidth() * scale),
+                            Math.max(1, Math.round(height * scale)), true) : shot;
+                    if (input != shot) shot.recycle();
+                    handler.post(() -> recognize(r, input, 1f / scale, height));
+                }
+
+                @Override public void onFailure(int errorCode) {
+                    handler.post(() -> finish(r));
+                }
+            });
+        } catch (RuntimeException e) { finish(r); }
     }
 
-    private void processShot(Bitmap shot) {
-        long hash = screenHash(shot);
-        if (hash == lastScreenHash) { shot.recycle(); busy = false; return; }
-        lastScreenHash = hash;
-        float scale = shot.getWidth() > OCR_MAX_WIDTH
-                ? (float) OCR_MAX_WIDTH / shot.getWidth() : 1f;
-        Bitmap ocrBitmap = scale < 1f
-                ? Bitmap.createScaledBitmap(shot,
-                        Math.round(shot.getWidth() * scale),
-                        Math.round(shot.getHeight() * scale), true)
-                : shot;
-        InputImage image = InputImage.fromBitmap(ocrBitmap, 0);
-        recognizer.process(image)
-                .addOnSuccessListener(text -> translateBlocks(text, 1f / scale, shot.getHeight()))
-                .addOnFailureListener(e -> busy = false)
-                .addOnCompleteListener(t -> {
-                    if (ocrBitmap != shot) ocrBitmap.recycle();
-                    shot.recycle(); // screenshot never leaves memory
-                });
+    private void recognize(CaptureQueue.Request r, Bitmap input, float invScale, int height) {
+        if (!queue.current(r, currentPackage, Prefs.enabled(this))) {
+            input.recycle();
+            finish(r);
+            return;
+        }
+        try {
+            recognizer.process(InputImage.fromBitmap(input, 0)).addOnCompleteListener(task -> {
+                input.recycle();
+                if (!task.isSuccessful() || !safeScreen(r)) { finish(r); return; }
+                translateBlocks(r, task.getResult(), invScale, height);
+            });
+        } catch (RuntimeException e) {
+            input.recycle();
+            finish(r);
+        }
     }
 
-    private long screenHash(Bitmap b) {
-        Bitmap small = Bitmap.createScaledBitmap(b, 32, 32, true);
-        long h = 1125899906842597L;
-        for (int y = 0; y < 32; y += 2)
-            for (int x = 0; x < 32; x += 2)
-                h = h * 31 + (small.getPixel(x, y) & 0xF0F0F0);
-        small.recycle();
-        return h;
-    }
-
-    private void translateBlocks(Text text, float invScale, int screenH) {
+    private void translateBlocks(CaptureQueue.Request request, Text text, float invScale, int screenH) {
         List<Text.TextBlock> blocks = new ArrayList<>();
         for (Text.TextBlock block : text.getTextBlocks()) {
             String s = block.getText().trim();
@@ -208,14 +258,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 if (blocks.size() >= MAX_BLOCKS) break;
             }
         }
-        if (blocks.isEmpty()) { busy = false; return; }
-        if (!modelReady) {
-            handler.post(() -> Toast.makeText(this,
-                    "번역 모델 다운로드 중… 잠시 후 다시 스크롤해 보세요",
-                    Toast.LENGTH_SHORT).show());
-            busy = false;
-            return;
-        }
+        if (blocks.isEmpty()) { finish(request); return; }
+        java.util.Map<String, String> history = new java.util.LinkedHashMap<>();
         List<OverlayLabelsView.Label> labels = new ArrayList<>();
         AtomicInteger remaining = new AtomicInteger(blocks.size());
         for (Text.TextBlock block : blocks) {
@@ -234,8 +278,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 String label = gloss != null ? gloss : price;
                 if (gloss != null && price != null) label = gloss + " " + price;
                 labels.add(new OverlayLabelsView.Label(r, label));
-                HistoryStore.add(this, src, label);
-                if (remaining.decrementAndGet() == 0) finishLabels(labels);
+                history.put(src, label);
+                if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
                 continue;
             }
             String cached = cache.get(src);
@@ -243,13 +287,18 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 String label = cached + unit
                         + (price != null ? " " + price : "");
                 labels.add(new OverlayLabelsView.Label(r, label));
-                HistoryStore.add(this, src, cached);
-                if (remaining.decrementAndGet() == 0) finishLabels(labels);
+                history.put(src, cached);
+                if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
+            } else if (!modelReady) {
+                waitingForModel = request;
+                ensureModel();
+                if (price != null) labels.add(new OverlayLabelsView.Label(r, price));
+                if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
             } else {
                 translator.translate(src)
                         .addOnSuccessListener(ko -> {
                             cache.put(src, ko);
-                            HistoryStore.add(this, src, ko);
+                            history.put(src, ko);
                             String label = ko + unit
                                     + (price != null ? " " + price : "");
                             synchronized (labels) {
@@ -257,15 +306,23 @@ public class TranslateAccessibilityService extends AccessibilityService {
                             }
                         })
                         .addOnCompleteListener(t -> {
-                            if (remaining.decrementAndGet() == 0) finishLabels(labels);
+                            if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
                         });
             }
         }
     }
 
-    private void finishLabels(List<OverlayLabelsView.Label> labels) {
-        busy = false;
-        handler.post(() -> showLabels(labels));
+    private void finishLabels(CaptureQueue.Request request, List<OverlayLabelsView.Label> labels,
+                              java.util.Map<String, String> history) {
+        // ML Kit completion listeners execute on the main thread.
+        if (safeScreen(request)) {
+            showLabels(labels);
+            HistoryStore.addBatch(this, history);
+            if (!modelReady && labels.isEmpty()) {
+                Toast.makeText(this, "번역 모델을 확인한 뒤 다시 시도하세요", Toast.LENGTH_SHORT).show();
+            }
+        }
+        finish(request);
     }
 
     private static boolean containsCjk(String s) {
@@ -298,9 +355,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private void hideLabels() {
-        handler.post(() -> {
-            if (labelsView != null) labelsView.clearLabels();
-        });
+        if (labelsView != null) labelsView.clearLabels();
     }
 
     private void showFloatingButton() {
@@ -312,7 +367,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         floatingButton.setOnClickListener(v -> {
             boolean now = !Prefs.enabled(this);
             Prefs.of(this).edit().putBoolean(Prefs.KEY_ENABLED, now).apply();
-            if (!now) hideLabels();
+            if (now) request(false, 150);
             updateFloatingButton();
             Toast.makeText(this, now ? "자동 번역 켜짐" : "자동 번역 꺼짐",
                     Toast.LENGTH_SHORT).show();
@@ -326,12 +381,33 @@ public class TranslateAccessibilityService extends AccessibilityService {
         lp.gravity = Gravity.BOTTOM | Gravity.END;
         lp.x = Prefs.of(this).getInt(Prefs.KEY_BTN_X, 24);
         lp.y = Prefs.of(this).getInt(Prefs.KEY_BTN_Y, 160);
+        floatingButton.setOnLongClickListener(v -> {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return true;
+            try {
+                CharSequence name = root.getPackageName();
+                currentPackage = name == null ? "" : name.toString();
+            } finally { root.recycle(); }
+            if (!isTargetApp(currentPackage)) {
+                Toast.makeText(this, "번역 대상 앱에서 사용하세요", Toast.LENGTH_SHORT).show();
+                return true;
+            }
+            request(true, 150);
+            return true;
+        });
         final int[] drag = new int[4]; // downX, downY, startX, startY
         final boolean[] moved = {false};
+        final boolean[] held = {false};
+        Runnable hold = () -> {
+            held[0] = true;
+            if (floatingButton != null) floatingButton.performLongClick();
+        };
         floatingButton.setOnTouchListener((v, e) -> {
-            if (Prefs.buttonLock(this)) return false;
+
             switch (e.getAction()) {
                 case MotionEvent.ACTION_DOWN:
+                    held[0] = false;
+                    v.postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout());
                     drag[0] = (int) e.getRawX(); drag[1] = (int) e.getRawY();
                     drag[2] = lp.x; drag[3] = lp.y; moved[0] = false;
                     return true;
@@ -339,14 +415,20 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     int dx = drag[0] - (int) e.getRawX();
                     int dy = drag[1] - (int) e.getRawY();
                     if (Math.abs(dx) + Math.abs(dy) > 24) moved[0] = true;
-                    if (moved[0]) {
+                    if (moved[0]) v.removeCallbacks(hold);
+                    if (moved[0] && !held[0] && !Prefs.buttonLock(this)) {
                         lp.x = Math.max(0, drag[2] + dx);
                         lp.y = Math.max(0, drag[3] + dy);
                         try { wm.updateViewLayout(floatingButton, lp); }
                         catch (Exception ignored) { }
                     }
                     return true;
+                case MotionEvent.ACTION_CANCEL:
+                    v.removeCallbacks(hold);
+                    return true;
                 case MotionEvent.ACTION_UP:
+                    v.removeCallbacks(hold);
+                    if (held[0] || (moved[0] && Prefs.buttonLock(this))) return true;
                     if (moved[0]) {
                         Prefs.of(this).edit()
                                 .putInt(Prefs.KEY_BTN_X, lp.x)
@@ -374,10 +456,13 @@ public class TranslateAccessibilityService extends AccessibilityService {
         floatingButton.setBackground(bg);
     }
 
-    @Override public void onInterrupt() { hideLabels(); }
+    @Override public void onInterrupt() { cancelScreen(); }
 
     @Override public boolean onUnbind(Intent intent) {
-        handler.removeCallbacks(scrollStopped);
+        connected = false;
+        cancelScreen();
+        Prefs.of(this).unregisterOnSharedPreferenceChangeListener(settings);
+        if (bg != null) bg.shutdown();
         if (labelsView != null) { try { wm.removeView(labelsView); } catch (Exception ignored) {} }
         if (floatingButton != null) { try { wm.removeView(floatingButton); } catch (Exception ignored) {} }
         labelsView = null; floatingButton = null;

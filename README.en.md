@@ -28,7 +28,7 @@ Pause scrolling in Taobao or Tmall to see Korean translations over the original 
 
 After a pause of about 0.6 seconds, ML Kit reads Chinese text and translates it on the device. Once the model is downloaded, translation works offline.
 
-Use the floating button to pause or resume. Settings let you enable other apps, follow the system theme or choose light or dark mode, switch between six icons and check for updates. Automatic checks run daily.
+Tap the floating button to pause or resume automatic translation. Long-press to translate the current screen once, even when paused. Settings let you enable other apps, follow the system theme or choose light or dark mode, switch between six icons and check for updates. Automatic checks run daily.
 
 ### New in v0.1.1
 
