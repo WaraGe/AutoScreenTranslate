@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: signed-${{ github.ref }}
+  group: signed-${{ github.event_name == 'pull_request' && github.sha || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -83,7 +83,7 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
-          profile: pixel_4
+          profile: pixel_6
           disable-animations: true
           script: bash tests/device.sh
   publish:

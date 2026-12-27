@@ -3,7 +3,7 @@ set -euo pipefail
 pkg=io.github.warage.autoscreentranslate
 adb wait-for-device
 adb logcat -c
-trap 'adb logcat -d -s ShopProbe AndroidRuntime MLKit | tail -80; adb logcat -d -b crash | tail -100' EXIT
+trap 'adb shell dumpsys window windows | grep -E "mCurrentFocus|mFrame|TouchableRegion" | tail -45; adb logcat -d | grep -E "occlusion|obscur|Untrusted|ShopProbe" | tail -35; adb logcat -d -s ShopProbe AndroidRuntime MLKit | tail -80; adb logcat -d -b crash | tail -100' EXIT
 adb install --no-incremental -r AutoScreenTranslate-*.apk
 adb shell input keyevent 82
 launch() {
@@ -12,6 +12,12 @@ launch() {
   sleep 5
   adb shell uiautomator dump /sdcard/start.xml
   adb exec-out cat /sdcard/start.xml > /tmp/view.xml
+  if grep -q "Pixel Launcher isn" /tmp/view.xml; then
+    adb shell am force-stop com.google.android.apps.nexuslauncher
+    sleep 4
+    adb shell uiautomator dump /sdcard/start.xml
+    adb exec-out cat /sdcard/start.xml > /tmp/view.xml
+  fi
   grep -o 'text="[^"]*"' /tmp/view.xml | cut -c1-100 | head -25 || true
   grep -q "$pkg" /tmp/view.xml
   grep -q 'AutoScreenTranslate' /tmp/view.xml
@@ -23,7 +29,7 @@ launch
 adb install --no-incremental -r AutoScreenTranslate-*.apk
 launch
 bash tests/fixture.sh
-adb shell wm size 1080x2280
+adb shell wm size 1080x2400
 adb shell wm density 360
 adb shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 adb shell settings put secure enabled_accessibility_services "$pkg/.TranslateAccessibilityService"

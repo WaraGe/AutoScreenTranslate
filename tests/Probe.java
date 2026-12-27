@@ -37,6 +37,7 @@ public class Probe extends Instrumentation {
         android.util.Log.i("ShopProbe", "Tap "+label);
         Rect r=new Rect(); find(label).getBoundsInScreen(r);
         String point=r.centerX()+" "+r.centerY();
+        android.util.Log.i("ShopProbe", label+" at "+r+" point "+point);
         shell(hold?"input swipe "+point+" "+point+" 850":"input tap "+point);
         SystemClock.sleep(750);
     }
@@ -58,9 +59,11 @@ public class Probe extends Instrumentation {
             shell("am start -W -n test.ast.fixture/.Shop");
             find("购物车");
             find("원문");
-            SystemClock.sleep(1200);
+            SystemClock.sleep(5000);
             tap("원문",false);
+            find("번역");
             tap("번역",false);
+            find("원문");
             tap("비교",false);
             tap("购物车   ·   장바구니",false);
             tap("A 저장",false);
