@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.warage.autoscreentranslate;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Translation history / favorites (v0.1.1). Opt-in only: nothing is stored
+ * unless the user turns the history toggle on. Local SharedPreferences
+ * only, never sent anywhere, capped at 100 entries, clearable in settings.
+ */
+final class HistoryStore {
+    private static final String KEY = "history_json";
+    private static final int MAX = 100;
+
+    static final class Entry {
+        String src; String ko; boolean fav; long time;
+        Entry(String src, String ko, boolean fav, long time) {
+            this.src = src; this.ko = ko; this.fav = fav; this.time = time;
+        }
+    }
+
+    private HistoryStore() {}
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("history", Context.MODE_PRIVATE);
+    }
+
+    static synchronized void add(Context c, String src, String ko) {
+        if (!Prefs.history(c)) return; // opt-in gate
+        if (src == null || ko == null || src.equals(ko)) return;
+        List<Entry> list = load(c);
+        for (Entry e : list) if (e.src.equals(src)) return; // dedupe
+        list.add(0, new Entry(src, ko, false, System.currentTimeMillis()));
+        while (list.size() > MAX) list.remove(list.size() - 1);
+        save(c, list);
+    }
+
+    static synchronized List<Entry> load(Context c) {
+        List<Entry> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(prefs(c).getString(KEY, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                out.add(new Entry(o.optString("s"), o.optString("k"),
+                        o.optBoolean("f"), o.optLong("t")));
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    static synchronized void toggleFav(Context c, String src) {
+        List<Entry> list = load(c);
+        for (Entry e : list) if (e.src.equals(src)) e.fav = !e.fav;
+        save(c, list);
+    }
+
+    static synchronized void clear(Context c) {
+        prefs(c).edit().remove(KEY).apply();
+    }
+
+    private static void save(Context c, List<Entry> list) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (Entry e : list) {
+                JSONObject o = new JSONObject();
+                o.put("s", e.src); o.put("k", e.ko);
+                o.put("f", e.fav); o.put("t", e.time);
+                arr.put(o);
+            }
+            prefs(c).edit().putString(KEY, arr.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+}
