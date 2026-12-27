@@ -58,7 +58,7 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          target: google_apis
+          target: default
           disable-animations: true
           profile: pixel_6
           script: bash tests/device.sh

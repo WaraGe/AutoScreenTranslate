@@ -63,6 +63,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private boolean modelReady;
     private boolean downloading;
     private CaptureQueue.Request waitingForModel;
+    private int activeWindow = -1;
+    private boolean touchedResult;
     private String currentPackage = "";
 
     private WindowManager wm;
@@ -98,7 +100,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     modelReady = task.isSuccessful();
                     CaptureQueue.Request pending = waitingForModel;
                     waitingForModel = null;
-                    if (modelReady && queue.current(pending, currentPackage, Prefs.enabled(this))) {
+                    if (modelReady && !touchedResult && picker == null && rows.isEmpty() && queue.current(pending, currentPackage, Prefs.enabled(this))) {
                         request(pending.manual, 400);
                     }
                 });
@@ -116,6 +118,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             };
 
     private void cancelScreen() {
+        touchedResult = false;
         queue.invalidate();
         waitingForModel = null;
         if (scheduled != null) handler.removeCallbacks(scheduled);
@@ -139,19 +142,26 @@ public class TranslateAccessibilityService extends AccessibilityService {
             if (event.isPassword() && currentPackage.contentEquals(pkg)) cancelScreen();
             return;
         }
-        // Our non-focusable overlay can emit window events when its controls resize.
-        // Never mistake them for navigation away from the active shopping window.
-        if (getPackageName().contentEquals(pkg)) {
+        // Non-focusable controls, toast messages and scroll events from the
+        // comparison list are not navigation in the target app.
+        if (getPackageName().contentEquals(pkg)
+                && !MainActivity.class.getName().equals(String.valueOf(event.getClassName()))) return;
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (currentPackage.contentEquals(pkg) && activeWindow == event.getWindowId()) return;
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root != null) {
                 try {
                     if (currentPackage.equals(String.valueOf(root.getPackageName()))
-                            && !getPackageName().equals(currentPackage)) return;
+                            && root.getWindowId() == activeWindow && !currentPackage.contentEquals(pkg)) {
+                        if (hasPassword(root, 0)) cancelScreen();
+                        return;
+                    }
                 } finally { root.recycle(); }
             }
-            if (!MainActivity.class.getName().contentEquals(String.valueOf(event.getClassName()))
-                    && (picker != null || type == AccessibilityEvent.TYPE_VIEW_SCROLLED)) return;
         }
+        if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED && picker != null
+                && event.getWindowId() != activeWindow && currentPackage.contentEquals(pkg)) return;
+        activeWindow = event.getWindowId();
         if (!currentPackage.contentEquals(pkg)) {
             optionA = optionB = "";
             cache.evictAll();
@@ -451,6 +461,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         refresh.run();
         android.widget.LinearLayout actions = new android.widget.LinearLayout(this);
         java.util.Set<String> checked = new java.util.LinkedHashSet<>();
+        List<android.widget.CheckBox> choices = new ArrayList<>();
         for (String name : new String[]{"A 저장", "B 저장", "초기화", "닫기"}) {
             TextView button = chip(name);
             button.setPadding(16, 18, 16, 18);
@@ -468,8 +479,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     String value = android.text.TextUtils.join(" / ", checked);
                     if ("A 저장".equals(name)) optionA = value; else optionB = value;
                 }
-                closePicker();
-                openPicker();
+                refresh.run();
+                for (android.widget.CheckBox choice : choices) choice.setChecked(false);
             });
         }
         box.addView(actions);
@@ -490,6 +501,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 else v.setChecked(false);
             });
             items.addView(check);
+            choices.add(check);
         }
         box.addView(list, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
         android.util.DisplayMetrics d = getResources().getDisplayMetrics();
@@ -512,11 +524,12 @@ public class TranslateAccessibilityService extends AccessibilityService {
         compare.setVisibility(View.GONE);
         original.setOnClickListener(v -> {
             if (labelsView == null) return;
+            touchedResult = true;
             boolean visible = labelsView.getAlpha() != 0f;
             labelsView.setAlpha(visible ? 0f : 1f);
             original.setText(visible ? "번역" : "원문");
         });
-        compare.setOnClickListener(v -> openPicker());
+        compare.setOnClickListener(v -> { touchedResult = true; openPicker(); });
         floatingButton = new TextView(this);
         dock.addView(original);
         dock.addView(compare);
