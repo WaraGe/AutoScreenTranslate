@@ -3,7 +3,7 @@ set -euo pipefail
 pkg=io.github.warage.autoscreentranslate
 adb wait-for-device
 adb logcat -c
-trap 'adb logcat -d -b crash | tail -100' EXIT
+trap 'adb logcat -d -s ShopProbe AndroidRuntime MLKit | tail -80; adb logcat -d -b crash | tail -100' EXIT
 adb install --no-incremental -r AutoScreenTranslate-*.apk
 adb shell input keyevent 82
 launch() {

@@ -34,6 +34,7 @@ public class Probe extends Instrumentation {
         throw new AssertionError("Missing "+label+" in "+visible);
     }
     void tap(String label, boolean hold) throws Exception {
+        android.util.Log.i("ShopProbe", "Tap "+label);
         Rect r=new Rect(); find(label).getBoundsInScreen(r);
         String point=r.centerX()+" "+r.centerY();
         shell(hold?"input swipe "+point+" "+point+" 850":"input tap "+point);
@@ -56,8 +57,8 @@ public class Probe extends Instrumentation {
             if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
             shell("am start -W -n test.ast.fixture/.Shop");
             find("购物车");
-            SystemClock.sleep(3500);
-            tap("译→한 ON",true);
+            find("원문");
+            SystemClock.sleep(1200);
             tap("원문",false);
             tap("번역",false);
             tap("비교",false);

@@ -139,7 +139,19 @@ public class TranslateAccessibilityService extends AccessibilityService {
             if (event.isPassword() && currentPackage.contentEquals(pkg)) cancelScreen();
             return;
         }
-        if (picker != null && getPackageName().contentEquals(pkg) && type == AccessibilityEvent.TYPE_VIEW_SCROLLED) return;
+        // Our non-focusable overlay can emit window events when its controls resize.
+        // Never mistake them for navigation away from the active shopping window.
+        if (getPackageName().contentEquals(pkg)) {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root != null) {
+                try {
+                    if (currentPackage.equals(String.valueOf(root.getPackageName()))
+                            && !getPackageName().equals(currentPackage)) return;
+                } finally { root.recycle(); }
+            }
+            if (!MainActivity.class.getName().contentEquals(String.valueOf(event.getClassName()))
+                    && (picker != null || type == AccessibilityEvent.TYPE_VIEW_SCROLLED)) return;
+        }
         if (!currentPackage.contentEquals(pkg)) {
             optionA = optionB = "";
             cache.evictAll();
@@ -368,6 +380,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (!Settings.canDrawOverlays(this) || labels.isEmpty()) return;
         if (labelsView == null) {
             labelsView = new OverlayLabelsView(this);
+            labelsView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT,
@@ -380,6 +393,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             try { wm.addView(labelsView, lp); }
             catch (Exception e) { labelsView = null; return; }
         }
+        labelsView.setAlpha(1f);
         labelsView.setLabels(labels);
         labelsView.setVisibility(View.VISIBLE);
     }
@@ -498,8 +512,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         compare.setVisibility(View.GONE);
         original.setOnClickListener(v -> {
             if (labelsView == null) return;
-            boolean visible = labelsView.getVisibility() == View.VISIBLE;
-            labelsView.setVisibility(visible ? View.INVISIBLE : View.VISIBLE);
+            boolean visible = labelsView.getAlpha() != 0f;
+            labelsView.setAlpha(visible ? 0f : 1f);
             original.setText(visible ? "번역" : "원문");
         });
         compare.setOnClickListener(v -> openPicker());
@@ -513,7 +527,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         floatingButton.setOnClickListener(v -> {
             boolean now = !Prefs.enabled(this);
             Prefs.of(this).edit().putBoolean(Prefs.KEY_ENABLED, now).apply();
-            if (now) request(false, 150);
+            if (now) request(false, 400);
             updateFloatingButton();
             Toast.makeText(this, now ? "자동 번역 켜짐" : "자동 번역 꺼짐",
                     Toast.LENGTH_SHORT).show();
@@ -538,7 +552,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 Toast.makeText(this, "번역 대상 앱에서 사용하세요", Toast.LENGTH_SHORT).show();
                 return true;
             }
-            request(true, 150);
+            request(true, 400);
             return true;
         });
         final int[] drag = new int[4]; // downX, downY, startX, startY

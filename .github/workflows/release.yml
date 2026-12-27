@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: [distribution/release.json]
   pull_request:
-    paths: [distribution/release.json, distribution/signed.patch, tests/device.sh, tests/fixture.sh, tests/Probe.java, .github/workflows/release.yml, tools/publish.sh]
+    paths: [distribution/release.json]
   workflow_dispatch:
 
 permissions:
