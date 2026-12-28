@@ -33,8 +33,10 @@ launch
 adb install --no-incremental -r AutoScreenTranslate-*.apk
 launch
 bash tests/fixture.sh
-adb shell wm size 1080x2400
-adb shell wm density 360
+if [[ "${AST_TABLET:-0}" != 1 ]]; then
+  adb shell wm size 1080x2400
+  adb shell wm density 360
+fi
 sleep 3
 adb shell appops set "$pkg" SYSTEM_ALERT_WINDOW default
 adb shell settings put secure enabled_accessibility_services "$pkg/.TranslateAccessibilityService"
@@ -47,7 +49,7 @@ grep -i 'TranslateAccessibilityService' /tmp/accessibility | cut -c1-200
 adb shell dumpsys window windows > /tmp/window
 grep -i "$pkg" /tmp/window | head -15 || true
 adb shell pidof "$pkg"
-adb shell am instrument -w test.ast.fixture/.Probe | tee /tmp/probe
+adb shell am instrument -w -e tablet "${AST_TABLET:-0}" test.ast.fixture/.Probe | tee /tmp/probe
 grep -q SHOP_CHECKS_OK /tmp/probe
 if adb logcat -b crash -d | grep -q "$pkg"; then exit 1; fi
 echo "Device smoke checks passed"
