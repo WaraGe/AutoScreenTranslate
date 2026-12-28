@@ -391,7 +391,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         for (Text.TextBlock block : text.getTextBlocks()) {
             String s = block.getText().trim();
             boolean priceOnly = Prefs.priceConvert(this) && ShoppingTools.looksLikePrice(s);
-            if (((s.length() >= 2 && (containsCjk(s) || priceOnly || ShopSettings.spec(s)))
+            if (((!s.isEmpty() && (containsCjk(s) || priceOnly || ShopSettings.spec(s)))
                     || (Prefs.glossary(this) && terms.containsKey(ShoppingTools.normalizeKey(s))))
                     && block.getBoundingBox() != null) {
                 if (!crop && Prefs.excludeEdges(this)) {
