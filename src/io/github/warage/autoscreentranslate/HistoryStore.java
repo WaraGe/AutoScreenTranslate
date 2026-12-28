@@ -72,6 +72,11 @@ final class HistoryStore {
         save(c, list);
     }
 
+    static synchronized void remove(Context c, String src) {
+        List<Entry> list = load(c);
+        if (list.removeIf(e -> e.src.equals(src))) save(c, list);
+    }
+
     static synchronized void clear(Context c) {
         prefs(c).edit().remove(KEY).apply();
     }
