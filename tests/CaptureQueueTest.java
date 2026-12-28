@@ -31,6 +31,20 @@ public final class CaptureQueueTest {
         assert q.finish(delayed) == null;
         q.invalidate();
         assert !q.current(delayed, "shop", true);
+        CaptureQueue.Request retry = q.schedule("shop", true);
+        assert !q.retry(retry);
+        assert q.start(retry) == retry;
+        assert q.retry(retry);
+        assert q.start(retry) == retry;
+        assert !q.retry(retry);
+        CaptureQueue.Request newer = q.schedule("other", false);
+        assert q.start(newer) == null;
+        assert !q.retry(retry);
+        assert q.finish(retry) == newer;
+        assert q.start(newer) == newer;
+        assert q.retry(newer);
+        q.invalidate();
+        assert q.start(newer) == null;
         System.out.println("CaptureQueueTest passed");
     }
 }

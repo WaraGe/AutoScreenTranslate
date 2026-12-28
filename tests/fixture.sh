@@ -11,7 +11,8 @@ cat > AndroidManifest.xml <<'EOF'
   <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
   <instrumentation android:name=".Probe" android:targetPackage="test.ast.fixture" />
   <application android:theme="@android:style/Theme.Material.Light.NoActionBar">
-    <activity android:name=".Shop" android:exported="true"/>
+    <activity android:name=".Sensitive" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
+    <activity android:name=".Shop" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
   </application>
 </manifest>
 EOF
@@ -30,13 +31,30 @@ public class Shop extends android.app.Activity {
         android.widget.ScrollView list = new android.widget.ScrollView(this);
         t.setHeight(getResources().getDisplayMetrics().heightPixels + 180);
         list.addView(t);
-        setContentView(list);
+        if (this instanceof Sensitive) {
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+            box.setOrientation(1);
+            box.setPadding(24,200,24,0);
+            android.widget.EditText secret = new android.widget.EditText(this);
+            secret.setHint("Password fixture");
+            android.widget.TextView marker = new android.widget.TextView(this);
+            marker.setText("Sensitive field test");
+            box.addView(marker);
+            secret.setInputType(129);
+            box.addView(secret);
+            box.addView(list);
+            setContentView(box);
+        } else setContentView(list);
         list.postDelayed(() -> list.scrollTo(0, 130), 1800);
     }
 }
 EOF
-javac --release 8 -cp "$jar" Shop.java Probe.java
-"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Probe*.class
+cat > Sensitive.java <<'EOF'
+package test.ast.fixture;
+public final class Sensitive extends Shop {}
+EOF
+javac --release 8 -cp "$jar" Shop.java Sensitive.java Probe.java
+"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Sensitive.class Probe*.class
 "$tools/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o shop.apk
 zip -q shop.apk classes.dex
 keytool -genkeypair -keystore fixture.p12 -storepass android -keypass android -alias fixture -keyalg RSA -validity 1 -dname CN=Test

@@ -11,6 +11,14 @@ public class ShoppingToolsTest {
         assert "≈56,810원".equals(ShoppingTools.priceLabel("¥ 299.00",190));
         assert "≈2,280,000원".equals(ShoppingTools.priceLabel("1.2万元",190));
         assert ShoppingTools.priceLabel("12GB + 256GB",190)==null;
+        for (String range : new String[]{"¥99-199","99~199元","￥９９～１９９","99元至199元","CNY99–CNY199"})
+            assert "≈18,810~37,810원".equals(ShoppingTools.priceLabel(range,190)) : range;
+        assert "≈2,280,000~2,850,000원".equals(ShoppingTools.priceLabel("1.2-1.5万元",190));
+        assert "≈246,810~303,810원".equals(ShoppingTools.priceLabel("￥1,299–￥1,599",190));
+        assert "≈56,810원 / ≈75,810원".equals(ShoppingTools.priceLabel("299元 399元",190));
+        assert "≈24,510원".equals(ShoppingTools.priceLabel("¥１２９",190));
+        for (String invalid : new String[]{"¥12,34","¥1.299","¥0","¥","12GB+256GB","满200减20"})
+            assert ShoppingTools.priceLabel(invalid,190)==null : invalid;
         assert "장바구니".equals(ShoppingTools.glossary("购 物 车"));
     }
 }

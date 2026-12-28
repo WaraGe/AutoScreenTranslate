@@ -372,37 +372,54 @@ public class MainActivity extends Activity {
         buildUi();
     }
 
+    private boolean preparing;
+    private int checkId;
+
     private void refreshModelStatus() {
-        TranslateRemoteModel model = new TranslateRemoteModel.Builder(
-                TranslateLanguage.CHINESE).build();
-        RemoteModelManager.getInstance().isModelDownloaded(model)
-                .addOnSuccessListener(downloaded -> {
-                    if (modelStatus != null) modelStatus.setText(downloaded
-                            ? "중국어 번역 모델 다운로드 완료. 오프라인 번역 가능"
-                            : "모델이 아직 없습니다. 아래 버튼으로 다운로드하세요 (수십 MB, Wi-Fi 권장)");
-                })
-                .addOnFailureListener(e -> {
-                    if (modelStatus != null) modelStatus.setText("모델 상태 확인 실패");
-                });
+        int token = ++checkId;
+        if (preparing) {
+            modelStatus.setText("중국어·한국어 모델 다운로드 중…");
+            return;
+        }
+        RemoteModelManager manager = RemoteModelManager.getInstance();
+        TranslateRemoteModel zh = new TranslateRemoteModel.Builder(TranslateLanguage.CHINESE).build();
+        TranslateRemoteModel ko = new TranslateRemoteModel.Builder(TranslateLanguage.KOREAN).build();
+        com.google.android.gms.tasks.Task<Boolean> source = manager.isModelDownloaded(zh);
+        com.google.android.gms.tasks.Task<Boolean> target = manager.isModelDownloaded(ko);
+        com.google.android.gms.tasks.Tasks.whenAllComplete(source, target).addOnCompleteListener(done -> {
+            if (token != checkId || isDestroyed() || isFinishing()) return;
+            if (!source.isSuccessful() || !target.isSuccessful()) {
+                modelStatus.setText("모델 상태 확인 실패");
+                return;
+            }
+            boolean chinese = Boolean.TRUE.equals(source.getResult());
+            boolean korean = Boolean.TRUE.equals(target.getResult());
+            String missing = chinese ? "한국어" : korean ? "중국어" : "중국어·한국어";
+            modelStatus.setText(chinese && korean
+                    ? "중국어·한국어 모델 준비 완료. 오프라인 번역 가능"
+                    : missing + " 모델이 필요합니다. 아래 버튼으로 다운로드하세요 (Wi-Fi 권장)");
+        });
     }
 
     private void downloadModel() {
+        if (preparing) return;
+        preparing = true;
+        refreshModelStatus();
         Translator translator = Translation.getClient(new TranslatorOptions.Builder()
                 .setSourceLanguage(TranslateLanguage.CHINESE)
                 .setTargetLanguage(TranslateLanguage.KOREAN)
                 .build());
-        if (modelStatus != null) modelStatus.setText("모델 다운로드 중…");
         translator.downloadModelIfNeeded(new DownloadConditions.Builder().build())
-                .addOnSuccessListener(v -> {
-                    Toast.makeText(this, "번역 모델 준비 완료", Toast.LENGTH_SHORT).show();
-                    refreshModelStatus();
+                .addOnCompleteListener(task -> {
                     translator.close();
-                })
-                .addOnFailureListener(e -> {
-                    Toast.makeText(this, "다운로드 실패. 네트워크를 확인하세요",
-                            Toast.LENGTH_LONG).show();
+                    preparing = false;
+                    if (isDestroyed() || isFinishing()) return;
+                    if (task.isSuccessful()) {
+                        Prefs.of(this).edit().putLong("model_ready_time", System.currentTimeMillis()).apply();
+                    }
+                    Toast.makeText(this, task.isSuccessful() ? "번역 모델 준비 완료"
+                            : "다운로드 실패. 네트워크를 확인하세요", Toast.LENGTH_LONG).show();
                     refreshModelStatus();
-                    translator.close();
                 });
     }
 }

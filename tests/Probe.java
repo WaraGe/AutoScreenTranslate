@@ -11,6 +11,7 @@ public class Probe extends Instrumentation {
     private StringBuilder visible;
     private AccessibilityNodeInfo lookup(AccessibilityNodeInfo n, String label) {
         if (n == null) return null;
+        if ("<password-field>".equals(label) && n.isPassword() && n.isVisibleToUser()) return n;
         if (n.getText()!=null) {
             String s=n.getText().toString();
             visible.append(s).append(" | ");
@@ -90,6 +91,23 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(1300);
             tap("译→한 OFF",true);
             find("원문"); find("译→한 OFF");
+            shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+            find("AutoScreenTranslate");
+            shell("am start -W -n test.ast.fixture/.Sensitive");
+            find("购物车");
+            find("Sensitive field test");
+            find("<password-field>");
+            SystemClock.sleep(2400);
+            tap("译→한 OFF",true);
+            for (int i=0;i<12;i++) {
+                visible = new StringBuilder();
+                for (AccessibilityWindowInfo w : ui.getWindows()) {
+                    if (lookup(w.getRoot(),"원문") != null || lookup(w.getRoot(),"비교") != null)
+                        throw new AssertionError("Password screen exposed overlay");
+                }
+                SystemClock.sleep(300);
+            }
+            android.util.Log.i("ShopProbe", "Password screen stayed clear");
             report.putString("result","SHOP_CHECKS_OK");
             finish(Activity.RESULT_OK,report);
         } catch(Throwable t) {
