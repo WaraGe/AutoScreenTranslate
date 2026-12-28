@@ -80,8 +80,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.1.2 -p AutoScreenTranslate-0.1.2.apk -D /tmp
-          echo "7aaf577c78d4c9280695471d861a89f3d1b7caf596b87b1c96fd6ba0b25afa1f  /tmp/AutoScreenTranslate-0.1.2.apk" | sha256sum -c -
+          if ! gh release download v0.1.3 -p AutoScreenTranslate-0.1.3.apk -D /tmp; then
+            # Stacked PRs can test with the identical signed predecessor while publication is pending.
+            test "$GITHUB_EVENT_NAME" = pull_request
+            gh run download 52222013657 -n signed-apk -p AutoScreenTranslate-0.1.3.apk -D /tmp
+          fi
+          echo "5323192ce71ac3c1c7894d270565d4319ee76a309d9d2c48403eb9be40da9c1d  /tmp/AutoScreenTranslate-0.1.3.apk" | sha256sum -c -
       - run: sudo chown "$USER" /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 15
