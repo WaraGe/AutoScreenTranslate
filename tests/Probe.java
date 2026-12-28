@@ -148,6 +148,11 @@ public class Probe extends Instrumentation {
             if (!tablet) {
                 shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
                 SystemClock.sleep(1300);
+                scrollToLabel("개인 용어집 편집");
+                tap("개인 용어집 편집",false);
+                find("한 줄에 중국어");
+                tap("취소",false);
+                android.util.Log.i("ShopProbe","Personal glossary opened");
                 scrollToLabel("번역 기록 저장");
                 tap("번역 기록 저장",false);
                 if (!find("번역 기록 저장").isChecked()) throw new AssertionError("History did not stay enabled");
