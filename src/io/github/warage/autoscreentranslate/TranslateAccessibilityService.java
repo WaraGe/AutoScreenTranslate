@@ -60,6 +60,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private TextRecognizer recognizer;
     private Translator translator;
+    private java.util.Map<String,String> terms = java.util.Collections.emptyMap();
+    private void readTerms() {
+        try {
+            terms = ShoppingTools.parseTerms(Prefs.of(this).getString(ShoppingTools.CUSTOM, ""));
+        } catch (IllegalArgumentException e) {
+            terms = java.util.Collections.emptyMap();
+        }
+    }
     private boolean modelReady;
     private boolean downloading;
     private CaptureQueue.Request waitingForModel;
@@ -96,6 +104,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         connected = true;
+        readTerms();
         bg = Executors.newSingleThreadExecutor();
         Prefs.of(this).registerOnSharedPreferenceChangeListener(settings);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
@@ -141,6 +150,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private boolean connected;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener settings =
             (prefs, key) -> {
+                if (ShoppingTools.CUSTOM.equals(key)) {
+                    readTerms();
+                    cancelScreen();
+                    cache.evictAll();
+                }
                 if ("model_ready_time".equals(key)) {
                     retryAfter = 0;
                     ensureModel();
@@ -353,7 +367,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         for (Text.TextBlock block : text.getTextBlocks()) {
             String s = block.getText().trim();
             boolean priceOnly = Prefs.priceConvert(this) && ShoppingTools.looksLikePrice(s);
-            if (s.length() >= 2 && (containsCjk(s) || priceOnly || ShopSettings.spec(s))
+            if (((s.length() >= 2 && (containsCjk(s) || priceOnly || ShopSettings.spec(s)))
+                    || (Prefs.glossary(this) && terms.containsKey(ShoppingTools.normalizeKey(s))))
                     && block.getBoundingBox() != null) {
                 if (!crop && Prefs.excludeEdges(this)) {
                     Rect bb = block.getBoundingBox();
@@ -383,8 +398,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
             String price = convert
                     ? ShoppingTools.priceLabel(src, Prefs.cnyRate(this)) : null;
             String unit = convert ? ShoppingTools.unitSuffix(src) : "";
-            String gloss = Prefs.glossary(this) ? ShoppingTools.glossary(src) : null;
-            if (!containsCjk(src) && price == null) {
+            String gloss = Prefs.glossary(this) ? ShoppingTools.translateTerm(src, terms) : null;
+            if (!containsCjk(src) && price == null && gloss == null) {
                 history.put(src, src);
                 if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
                 continue;

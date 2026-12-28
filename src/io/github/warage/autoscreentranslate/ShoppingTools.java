@@ -82,6 +82,38 @@ final class ShoppingTools {
 
     private ShoppingTools() {}
 
+    static final String CUSTOM = "personal_terms_v1";
+
+    static Map<String,String> parseTerms(String lines) {
+        Map<String,String> terms = new HashMap<>();
+        int number = 0;
+        for (String raw : lines.split("\\n")) {
+            number++;
+            String line = raw.trim();
+            if (line.isEmpty()) continue;
+            int eq = line.indexOf('=');
+            if (eq < 1) throw new IllegalArgumentException(number + "번째 줄을 중국어=한국어 형식으로 입력하세요.");
+            String key = normalizeKey(line.substring(0, eq));
+            String value = line.substring(eq + 1).trim();
+            if (key.isEmpty() || value.isEmpty() || key.length() > 80 || value.length() > 120)
+                throw new IllegalArgumentException(number + "번째 줄의 원문(1~80자)과 번역(1~120자)을 확인하세요.");
+            if (terms.put(key, value) != null)
+                throw new IllegalArgumentException(number + "번째 줄에 중복된 원문이 있습니다.");
+            if (terms.size() > 100) throw new IllegalArgumentException("최대 100개까지 저장할 수 있습니다.");
+        }
+        return terms;
+    }
+
+    static String normalizeKey(String s) {
+        return s.trim().replace(" ", "").replace("\u3000", "").replace("\n", "").replace("\t", "");
+    }
+
+    static String translateTerm(String src, Map<String,String> personal) {
+        String key = normalizeKey(src);
+        String match = personal.get(key);
+        return match == null ? GLOSSARY.get(key) : match;
+    }
+
     /** Exact glossary hit for short UI text, or null. */
     static String glossary(String src) {
         String s = src.trim().replace(" ", "").replace("\u3000", "").replace("\n", "").replace("\t", "");
