@@ -60,6 +60,7 @@ public class Probe extends Instrumentation {
             AccessibilityServiceInfo info=ui.getServiceInfo();
             info.flags|=AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             ui.setServiceInfo(info);
+            find("译→한 ON");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             if(!find("모든 앱에서 동작").isChecked())tap("모든 앱에서 동작",false);
             if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
