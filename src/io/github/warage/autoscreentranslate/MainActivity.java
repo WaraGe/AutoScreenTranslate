@@ -231,6 +231,7 @@ public class MainActivity extends Activity {
         }));
         root.addView(featureSwitch("쇼핑 용어집 (쿠폰·미개봉·펜 포함 여부 등 즉시 번역)",
                 Prefs.KEY_GLOSSARY, true));
+        root.addView(button("개인 용어집 편집", this::editTerms));
         root.addView(featureSwitch("번역 기록 저장 (이 기기에만, 기본 꺼짐)",
                 Prefs.KEY_HISTORY, false));
         root.addView(featureSwitch("기록에서 음성 읽어주기 (TTS)", Prefs.KEY_TTS, true));
@@ -315,6 +316,35 @@ public class MainActivity extends Activity {
         if (restoreY > 0) scroll.post(() -> scroll.scrollTo(0, restoreY));
     }
 
+
+    private void editTerms() {
+        EditText input = new EditText(this);
+        input.setHint("购物车=장바구니\n官方标配=기본 구성");
+        input.setMinLines(4);
+        input.setMaxLines(10);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE |
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setText(Prefs.of(this).getString(ShoppingTools.CUSTOM, ""));
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("개인 용어집")
+                .setMessage("한 줄에 중국어=한국어 한 쌍씩 최대 100개를 입력하세요. 쇼핑 용어집을 켜면 일치하는 문구에 먼저 적용됩니다. 이 기기에만 저장됩니다.")
+                .setView(input).setNegativeButton("취소", null).setPositiveButton("저장", null).create();
+        dialog.show();
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String raw = input.getText().toString().trim();
+            try {
+                int count = ShoppingTools.parseTerms(raw).size();
+                Prefs.of(this).edit().putString(ShoppingTools.CUSTOM, raw).apply();
+                dialog.dismiss();
+                Toast.makeText(this, "개인 용어 " + count + "개 저장", Toast.LENGTH_SHORT).show();
+            } catch (IllegalArgumentException ex) {
+                input.setError(ex.getMessage());
+                input.requestFocus();
+            }
+        });
+    }
 
     private Switch featureSwitch(String label, String key, boolean def) {
         Switch sw = new Switch(this);

@@ -26,6 +26,15 @@ public class ShoppingToolsTest {
         assert ShoppingTools.glossary("可能不含笔")==null;
         assert " (32.26cm)".equals(ShoppingTools.unitSuffix("12.7英寸"));
         assert " (27.94-33.02cm)".equals(ShoppingTools.unitSuffix("11-13英寸"));
+        java.util.Map<String,String> t = ShoppingTools.parseTerms("购物车=카트\n笔=펜\n");
+        assert "카트".equals(ShoppingTools.translateTerm("购 物车",t));
+        assert "펜".equals(ShoppingTools.translateTerm("笔",t));
+        assert "미개봉".equals(ShoppingTools.translateTerm("未拆封",t));
+        assert ShoppingTools.parseTerms("").isEmpty();
+        for (String invalid : new String[]{"x", "x=", "=x", "笔=펜\n笔=다른 펜"}) {
+            try { ShoppingTools.parseTerms(invalid); throw new AssertionError(invalid); }
+            catch (IllegalArgumentException ok) {}
+        }
         assert "장바구니".equals(ShoppingTools.glossary("购 物 车"));
     }
 }
