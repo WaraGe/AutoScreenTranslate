@@ -19,6 +19,13 @@ public class ShoppingToolsTest {
         assert "≈24,510원".equals(ShoppingTools.priceLabel("¥１２９",190));
         for (String invalid : new String[]{"¥12,34","¥1.299","¥0","¥","12GB+256GB","满200减20"})
             assert ShoppingTools.priceLabel(invalid,190)==null : invalid;
+        assert "펜 미포함".equals(ShoppingTools.glossary("不 含 笔"));
+        assert "펜 포함".equals(ShoppingTools.glossary("含笔"));
+        assert "미개봉".equals(ShoppingTools.glossary("未拆封"));
+        assert "배송비 별도".equals(ShoppingTools.glossary("不包邮"));
+        assert ShoppingTools.glossary("可能不含笔")==null;
+        assert " (32.26cm)".equals(ShoppingTools.unitSuffix("12.7英寸"));
+        assert " (27.94-33.02cm)".equals(ShoppingTools.unitSuffix("11-13英寸"));
         assert "장바구니".equals(ShoppingTools.glossary("购 物 车"));
     }
 }
