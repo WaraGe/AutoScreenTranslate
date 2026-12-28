@@ -16,7 +16,7 @@ public class Probe extends Instrumentation {
         if (n.getText()!=null) {
             String s=n.getText().toString();
             visible.append(s).append(" | ");
-            if (s.startsWith(label) && n.isVisibleToUser()) return n;
+            if ((label.startsWith("=")?s.equals(label.substring(1)):s.startsWith(label)) && n.isVisibleToUser()) return n;
         }
         for (int i=0;i<n.getChildCount();i++){
             AccessibilityNodeInfo v=lookup(n.getChild(i),label);
@@ -76,11 +76,37 @@ public class Probe extends Instrumentation {
                 ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
                 SystemClock.sleep(2000);
             }
-            find("译→한 ON");
+
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+            find("화면 번역");
+            SystemClock.sleep(450);
+            shell("screencap -p /sdcard/home.png");
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo window : ui.getWindows())
+                if (lookup(window.getRoot(),"译→한 ON") != null)
+                    throw new AssertionError("Dock covers menus");
+            Rect a=new Rect(), b=new Rect();
+            find("=번역").getBoundsInScreen(a);
+            find("=설정").getBoundsInScreen(b);
+            shell("input swipe "+a.centerX()+" "+a.centerY()+" "+b.centerX()+" "+b.centerY()+" 680");
+            find("앱 설정");
+            SystemClock.sleep(450);
+            shell("screencap -p /sdcard/settings.png");
+            tap("=쇼핑",false);
+            find("쇼핑 도구");
+            SystemClock.sleep(450);
+            shell("screencap -p /sdcard/shopping.png");
+            tap("=기록",false);
+            find("저장 및 읽기");
+            SystemClock.sleep(450);
+            shell("screencap -p /sdcard/history.png");
+            tap("=번역",false);
+            find("화면 번역");
+            android.util.Log.i("ShopProbe","Glass navigation passed");
             if(!find("모든 앱에서 동작").isChecked())tap("모든 앱에서 동작",false);
             if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
             shell("am start -W -n test.ast.fixture/.Shop");
+            find("译→한 ON");
             find("购物车");
             SystemClock.sleep(3800);
             find("원문");
@@ -117,7 +143,7 @@ public class Probe extends Instrumentation {
             if (tablet) {
                 ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
                 SystemClock.sleep(2400);
-                find("译→한 OFF");
+
                 shell("am start -W -n test.ast.fixture/.Shop");
                 find("购物车");
                 Rect portrait = new Rect();
@@ -148,11 +174,13 @@ public class Probe extends Instrumentation {
             if (!tablet) {
                 shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
                 SystemClock.sleep(1300);
+                tap("=쇼핑",false);
                 scrollToLabel("개인 용어집 편집");
                 tap("개인 용어집 편집",false);
                 find("한 줄에 중국어");
                 tap("취소",false);
                 android.util.Log.i("ShopProbe","Personal glossary opened");
+                tap("=기록",false);
                 scrollToLabel("번역 기록 저장");
                 tap("번역 기록 저장",false);
                 if (!find("번역 기록 저장").isChecked()) throw new AssertionError("History did not stay enabled");
