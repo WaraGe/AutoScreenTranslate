@@ -35,6 +35,16 @@ public class Probe extends Instrumentation {
         }
         throw new AssertionError("Missing "+label+" in "+visible);
     }
+    void scrollToLabel(String label) throws Exception {
+        for (int i=0;i<24;i++) {
+            visible = new StringBuilder();
+            if (lookup(ui.getRootInActiveWindow(),label)!=null) return;
+            shell("input swipe 520 1690 520 890 480");
+            SystemClock.sleep(650);
+        }
+        throw new AssertionError("Missing setting "+label+" in "+visible);
+    }
+
     void tap(String label, boolean hold) throws Exception {
         android.util.Log.i("ShopProbe", "Tap "+label);
         AccessibilityNodeInfo node=find(label);
@@ -133,6 +143,22 @@ public class Probe extends Instrumentation {
                 SystemClock.sleep(300);
             }
             android.util.Log.i("ShopProbe", "Password screen stayed clear");
+            if (!tablet) {
+                shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                SystemClock.sleep(1300);
+                scrollToLabel("번역 기록 저장");
+                tap("번역 기록 저장",false);
+                if (!find("번역 기록 저장").isChecked()) throw new AssertionError("History did not stay enabled");
+                scrollToLabel("즐겨찾기만 보기");
+                tap("즐겨찾기만 보기",false);
+                scrollToLabel("즐겨찾기가 없어요");
+                scrollToLabel("기록 전체 삭제");
+                tap("기록 전체 삭제",false);
+                find("번역 기록을 모두 삭제할까요?");
+                tap("취소",false);
+                find("기록 전체 삭제");
+                android.util.Log.i("ShopProbe","History and cancel checks passed");
+            }
             report.putString("result","SHOP_CHECKS_OK");
             finish(Activity.RESULT_OK,report);
         } catch(Throwable t) {
