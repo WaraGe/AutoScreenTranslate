@@ -205,7 +205,7 @@ public class Probe extends Instrumentation {
                 find("기록 전체 삭제");
                 android.util.Log.i("ShopProbe","History and cancel checks passed");
                 tap("전체 기록 보기",false);
-                shell("am start -W -n test.ast.fixture/.Shop");
+                shell("am start -W --activity-clear-top -n test.ast.fixture/.Shop");
                 find("购物车");
                 SystemClock.sleep(2800);
                 tap("译→한 OFF",true);
