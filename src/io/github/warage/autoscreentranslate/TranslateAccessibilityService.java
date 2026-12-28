@@ -116,8 +116,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
         syncOverlayPermission();
     }
 
+    private long retryAfter;
+
     private void ensureModel() {
-        if (downloading || modelReady) return;
+        if (downloading || modelReady || android.os.SystemClock.elapsedRealtime() < retryAfter) return;
         downloading = true;
         Translator client = translator;
         client.downloadModelIfNeeded(new DownloadConditions.Builder().build())
@@ -125,6 +127,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     if (!connected || client != translator) return;
                     downloading = false;
                     modelReady = task.isSuccessful();
+                    retryAfter = modelReady ? 0 : android.os.SystemClock.elapsedRealtime() + 30000L;
                     CaptureQueue.Request pending = waitingForModel;
                     waitingForModel = null;
                     if (modelReady && !touchedResult && picker == null && rows.isEmpty() && queue.current(pending, currentPackage, Prefs.enabled(this))) {
@@ -138,6 +141,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private boolean connected;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener settings =
             (prefs, key) -> {
+                if ("model_ready_time".equals(key)) {
+                    retryAfter = 0;
+                    ensureModel();
+                }
                 if (Prefs.KEY_ENABLED.equals(key) || Prefs.KEY_ALL_APPS.equals(key)) {
                     cancelScreen();
                     updateFloatingButton();
@@ -156,6 +163,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private void request(boolean manual, int delay) {
         cancelScreen();
         if (!connected || (!manual && !Prefs.enabled(this)) || !isTargetApp(currentPackage)) return;
+        if (manual) retryAfter = 0;
         CaptureQueue.Request r = queue.schedule(currentPackage, manual);
         scheduled = () -> begin(r);
         handler.postDelayed(scheduled, delay);
@@ -360,9 +368,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
             } else if (!modelReady) {
                 waitingForModel = request;
                 ensureModel();
-                if (price != null) {
-                    labels.add(new OverlayLabelsView.Label(r, price));
-                    history.put(src, price);
+                String local = ((price == null ? "" : price) + unit).trim();
+                if (!local.isEmpty()) {
+                    labels.add(new OverlayLabelsView.Label(r, local));
+                    history.put(src, local);
                 }
                 if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
             } else {
