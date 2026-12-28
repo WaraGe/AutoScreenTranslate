@@ -13,6 +13,7 @@ public class Probe extends Instrumentation {
     private AccessibilityNodeInfo lookup(AccessibilityNodeInfo n, String label) {
         if (n == null) return null;
         if ("<password-field>".equals(label) && n.isPassword() && n.isVisibleToUser()) return n;
+        if ("<rate>".equals(label) && n.isEditable() && n.isVisibleToUser()) return n;
         if (n.getText()!=null) {
             String s=n.getText().toString();
             visible.append(s).append(" | ");
@@ -180,6 +181,16 @@ public class Probe extends Instrumentation {
                 find("한 줄에 중국어");
                 tap("취소",false);
                 android.util.Log.i("ShopProbe","Personal glossary opened");
+                Bundle input = new Bundle();
+                input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"192.50");
+                if (!find("<rate>").performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,input))
+                    throw new AssertionError("Could not set decimal rate");
+                find("예시  ¥100  ≈19,250원");
+                tap("환율 저장",false);
+                tap("=기록",false);
+                tap("=쇼핑",false);
+                find("=192.5");
+                android.util.Log.i("ShopProbe","Decimal preview and saved value passed");
                 tap("=기록",false);
                 scrollToLabel("번역 기록 저장");
                 tap("번역 기록 저장",false);
@@ -193,6 +204,26 @@ public class Probe extends Instrumentation {
                 tap("취소",false);
                 find("기록 전체 삭제");
                 android.util.Log.i("ShopProbe","History and cancel checks passed");
+                tap("전체 기록 보기",false);
+                shell("am start -W -n test.ast.fixture/.Shop");
+                find("购物车");
+                SystemClock.sleep(2800);
+                tap("译→한 OFF",true);
+                find("원문");
+                shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                SystemClock.sleep(1400);
+                tap("=기록",false);
+                scrollToLabel("장바구니");
+                if (!find("장바구니").performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+                    throw new AssertionError("Missing entry action");
+                find("이 기록을 삭제할까요?");
+                tap("=삭제",false);
+                SystemClock.sleep(700);
+                visible = new StringBuilder();
+                if (lookup(ui.getRootInActiveWindow(),"장바구니")!=null)
+                    throw new AssertionError("Record remained");
+                find("≈");
+                android.util.Log.i("ShopProbe","Individual deletion preserved price");
             }
             report.putString("result","SHOP_CHECKS_OK");
             finish(Activity.RESULT_OK,report);
