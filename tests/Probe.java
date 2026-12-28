@@ -7,7 +7,8 @@ import android.graphics.Rect;
 import java.util.*;
 public class Probe extends Instrumentation {
     UiAutomation ui;
-    public void onCreate(Bundle b) { super.onCreate(b); start(); }
+    private boolean tablet;
+    public void onCreate(Bundle b) { tablet = b != null && "1".equals(b.getString("tablet")); super.onCreate(b); start(); }
     private StringBuilder visible;
     private AccessibilityNodeInfo lookup(AccessibilityNodeInfo n, String label) {
         if (n == null) return null;
@@ -61,6 +62,10 @@ public class Probe extends Instrumentation {
             AccessibilityServiceInfo info=ui.getServiceInfo();
             info.flags|=AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             ui.setServiceInfo(info);
+            if (tablet) {
+                ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
+                SystemClock.sleep(2000);
+            }
             find("译→한 ON");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             if(!find("모든 앱에서 동작").isChecked())tap("모든 앱에서 동작",false);
@@ -69,7 +74,11 @@ public class Probe extends Instrumentation {
             find("购物车");
             SystemClock.sleep(3800);
             find("원문");
-            shell("input tap 540 950");
+            Rect bounds = new Rect();
+            find("购物车").getBoundsInScreen(bounds);
+            android.util.Log.i("ShopProbe","Shopping bounds "+bounds);
+            if (tablet && bounds.width() < 2100) throw new AssertionError("Expected tablet landscape");
+            shell("input tap "+bounds.centerX()+" "+bounds.centerY());
             SystemClock.sleep(650);
             if (!find("购物车").isSelected()) throw new AssertionError("Overlay blocked screen tap");
             tap("원문",false);
@@ -93,6 +102,22 @@ public class Probe extends Instrumentation {
             find("원문"); find("译→한 OFF");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
+            if (tablet) {
+                ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
+                SystemClock.sleep(2400);
+                find("译→한 OFF");
+                shell("am start -W -n test.ast.fixture/.Shop");
+                find("购物车");
+                Rect portrait = new Rect();
+                find("购物车").getBoundsInScreen(portrait);
+                if (portrait.width() >= portrait.height()) throw new AssertionError("Not portrait: "+portrait);
+                SystemClock.sleep(2800);
+                tap("译→한 OFF",true);
+                find("원문");
+                android.util.Log.i("ShopProbe","After rotation manual OCR OK");
+                shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                find("AutoScreenTranslate");
+            }
             shell("am start -W -n test.ast.fixture/.Sensitive");
             find("购物车");
             find("Sensitive field test");
