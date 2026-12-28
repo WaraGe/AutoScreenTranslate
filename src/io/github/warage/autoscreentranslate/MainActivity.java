@@ -51,7 +51,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        buildUi();
+        if (savedInstanceState != null) {
+            index = savedInstanceState.getInt("tab");
+            int[] old = savedInstanceState.getIntArray("scroll");
+            if(old != null) offsets = old;
+        }
         UpdateChecker.check(this, false);
     }
 
@@ -68,7 +72,7 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(s); t.setTextSize(17); t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         t.setTextColor(ThemeUtil.text(this));
-        t.setPadding(0, dp(22), 0, dp(8));
+        t.setPadding(0, dp(2), 0, dp(12));
         return t;
     }
 
@@ -83,6 +87,12 @@ public class MainActivity extends Activity {
     private Button button(String s, Runnable action) {
         Button b = new Button(this);
         b.setText(s);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setTextColor(ThemeUtil.isDark(this)?0xffa6fff3:0xff005e59);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x3500af99),GlassTabs.glass(this,22,true),null));
+        b.setPadding(dp(12),dp(10),dp(12),dp(10));
         b.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -94,226 +104,355 @@ public class MainActivity extends Activity {
     private ScrollView currentScroll;
     private boolean favoritesOnly;
 
+    private int index;
+    private int[] offsets = new int[4];
+    private android.widget.FrameLayout content;
+    private GlassTabs tabs;
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (currentScroll != null) offsets[index] = currentScroll.getScrollY();
+        out.putInt("tab",index);
+        out.putIntArray("scroll",offsets);
+    }
+
+    private void openTab(int next) {
+        if (currentScroll != null) offsets[index] = currentScroll.getScrollY();
+        if (index == next) { currentScroll.smoothScrollTo(0,0); return; }
+        index = next;
+        currentScroll = null;
+        showPage();
+    }
+
     private void buildUi() {
-        int restoreY = currentScroll == null ? 0 : currentScroll.getScrollY();
+        boolean dark = ThemeUtil.isDark(this);
+        android.widget.FrameLayout shell = new android.widget.FrameLayout(this);
+        shell.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                dark ? new int[]{0xff103c40,0xff101d2c,0xff27283f} :
+                        new int[]{0xffbfeee6,0xffedf6fb,0xffd9dafa}));
+        getWindow().setDecorFitsSystemWindows(false);
+        getWindow().setStatusBarColor(0);
+        getWindow().setNavigationBarColor(0);
+        shell.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets safe = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+            v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+            return insets;
+        });
+        content = new android.widget.FrameLayout(this);
+        shell.addView(content,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        tabs = new GlassTabs(this,index,this::openTab);
+        int available = getResources().getDisplayMetrics().widthPixels;
+        android.widget.FrameLayout.LayoutParams nav = new android.widget.FrameLayout.LayoutParams(
+                Math.min(dp(480),available-dp(32)),dp(72),Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);
+        nav.bottomMargin = dp(12);
+        shell.addView(tabs,nav);
+        setContentView(shell);
+        android.view.WindowInsetsController ctl = getWindow().getInsetsController();
+        int flags = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        if (ctl != null) ctl.setSystemBarsAppearance(dark?0:flags,flags);
+        showPage();
+    }
+
+    private LinearLayout section(LinearLayout page) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(GlassTabs.glass(this,26,false));
+        box.setPadding(dp(18),dp(17),dp(18),dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2);
+        lp.bottomMargin = dp(14);
+        page.addView(box,lp);
+        return box;
+    }
+
+    private void showPage() {
+        int y = currentScroll == null ? offsets[index] : currentScroll.getScrollY();
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(ThemeUtil.bg(this));
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(22), dp(26), dp(22), dp(40));
-        scroll.addView(root);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(16),dp(18),dp(16),dp(108));
+        scroll.addView(page);
+        TextView brand = body("AutoScreenTranslate   ·   v" + UpdateChecker.CURRENT_VERSION);
+        brand.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        brand.setTextSize(13);
+        page.addView(brand);
+        TextView heading = title(new String[]{"화면 번역","쇼핑 도구","번역 기록","앱 설정"}[index]);
+        heading.setTextSize(29);
+        page.addView(heading);
+        if(index == 0) {
+        {
+            LinearLayout root = section(page);
 
-        TextView header = new TextView(this);
-        header.setText("AutoScreenTranslate");
-        header.setTextSize(26); header.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        header.setTextColor(ThemeUtil.text(this));
-        root.addView(header);
-        root.addView(body("스크롤이 멈추면 중국어를 한국어로 자동 번역합니다. "
-                + "캡처는 메모리에서만 처리하고 저장·전송하지 않습니다. v"
-                + UpdateChecker.CURRENT_VERSION));
-
-        root.addView(title("시작하기"));
-        root.addView(body("① 아래 권한 2가지를 허용하세요.\n"
-                + "② 번역 모델을 한 번 다운로드하세요.\n"
-                + "③ 타오바오를 열고 스크롤하다 멈추면 자동으로 번역됩니다.\n"
-                + "플로팅 버튼(译→한)을 짧게 누르면 자동 번역을 켜고 끕니다.\n길게 누르면 OFF 상태에서도 현재 화면만 번역합니다."));
-
-        root.addView(title("자동 번역"));
-        Switch enabled = new Switch(this);
-        enabled.setText("자동 번역 켜기");
-        enabled.setTextColor(ThemeUtil.text(this));
-        enabled.setChecked(Prefs.enabled(this));
-        enabled.setOnCheckedChangeListener((v, on) ->
-                Prefs.of(this).edit().putBoolean(Prefs.KEY_ENABLED, on).apply());
-        root.addView(enabled);
-
-        Switch allApps = new Switch(this);
-        allApps.setText("모든 앱에서 동작 (기본 꺼짐)");
-        allApps.setTextColor(ThemeUtil.text(this));
-        allApps.setChecked(Prefs.allApps(this));
-        allApps.setOnCheckedChangeListener((v, on) ->
-                Prefs.of(this).edit().putBoolean(Prefs.KEY_ALL_APPS, on).apply());
-        root.addView(allApps);
-        root.addView(body("기본 대상은 타오바오와 티몰입니다. 아래 두 앱은 개별로 추가할 수 있습니다."));
-        root.addView(featureSwitch("핀둬둬 · 拼多多", "pdd", false));
-        root.addView(featureSwitch("1688 · 阿里巴巴", "ali1688", false));
-        root.addView(title("번역 영역"));
-        root.addView(featureSwitch("지정한 영역만 인식", "crop", false));
-        root.addView(body("화면 가장자리에서 제외할 비율을 정하세요. 위·아래를 20%로 정하면 가운데 60%를 인식합니다. 이 설정이 상·하단 자동 제외보다 우선합니다."));
-        String[] sides = {"위", "아래", "왼쪽", "오른쪽"};
-        for (int i = 0; i < sides.length; i++) {
-            root.addView(sliderRow(sides[i] + " 제외", "edge" + i, 0, 45, "%"));
+            root.addView(title("자동 번역"));
+            Switch enabled = new Switch(this);
+            enabled.setText("자동 번역 켜기");
+            enabled.setTextColor(ThemeUtil.text(this));
+            enabled.setMinHeight(dp(48));
+            enabled.setChecked(Prefs.enabled(this));
+            enabled.setOnCheckedChangeListener((v, on) ->
+                    Prefs.of(this).edit().putBoolean(Prefs.KEY_ENABLED, on).apply());
+            root.addView(enabled);
+    
+            Switch allApps = new Switch(this);
+            allApps.setText("모든 앱에서 동작 (기본 꺼짐)");
+            allApps.setTextColor(ThemeUtil.text(this));
+            allApps.setMinHeight(dp(48));
+            allApps.setChecked(Prefs.allApps(this));
+            allApps.setOnCheckedChangeListener((v, on) ->
+                    Prefs.of(this).edit().putBoolean(Prefs.KEY_ALL_APPS, on).apply());
+            root.addView(allApps);
+            root.addView(body("기본 대상은 타오바오와 티몰입니다. 아래 두 앱은 개별로 추가할 수 있습니다."));
+            root.addView(featureSwitch("핀둬둬 · 拼多多", "pdd", false));
+            root.addView(featureSwitch("1688 · 阿里巴巴", "ali1688", false));
         }
-        root.addView(title("쇼핑 옵션 비교"));
-        root.addView(body("번역 후 원문 버튼으로 라벨을 숨기거나 되돌리세요. 비교를 눌러 옵션과 가격을 직접 선택한 뒤 A 또는 B로 저장하세요. 비교 내용은 앱을 전환하면 지워집니다."));
+        {
+            LinearLayout root = section(page);
 
-        root.addView(title("권한 설정"));
-        root.addView(body("1) 접근성 서비스에서 AutoScreenTranslate를 켜세요. "
-                + "스크롤 멈춤 감지와 화면 캡처에 필요합니다.\n"
-                + "2) 다른 앱 위에 표시를 허용하세요. 번역 라벨과 플로팅 버튼에 필요합니다."));
-        root.addView(button("접근성 설정 열기", () ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
-        root.addView(button("다른 앱 위에 표시 허용하기", () ->
-                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())))));
-
-        root.addView(title("번역 모델 (중국어 → 한국어, 온디바이스)"));
-        modelStatus = body("모델 상태 확인 중…");
-        root.addView(modelStatus);
-        root.addView(button("번역 모델 다운로드", this::downloadModel));
-        refreshModelStatus();
-
-        root.addView(title("테마"));
-        RadioGroup themeGroup = new RadioGroup(this);
-        String[][] themes = {{"system", "시스템 자동"}, {"light", "라이트"}, {"dark", "다크"}};
-        for (String[] th : themes) {
-            RadioButton rb = new RadioButton(this);
-            rb.setText(th[1]);
-            rb.setTextColor(ThemeUtil.text(this));
-            rb.setChecked(th[0].equals(Prefs.theme(this)));
-            rb.setOnClickListener(v -> {
-                Prefs.of(this).edit().putString(Prefs.KEY_THEME, th[0]).apply();
-                buildUi();
-            });
-            themeGroup.addView(rb);
+            root.addView(title("권한 설정"));
+            root.addView(body("1) 접근성 서비스에서 AutoScreenTranslate를 켜세요. "
+                    + "스크롤 멈춤 감지와 화면 캡처에 필요합니다.\n"
+                    + "2) 다른 앱 위에 표시를 허용하세요. 번역 라벨과 플로팅 버튼에 필요합니다."));
+            root.addView(button("접근성 설정 열기", () ->
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+            root.addView(button("다른 앱 위에 표시 허용하기", () ->
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())))));
+    
         }
-        root.addView(themeGroup);
-        root.addView(body("테마는 설정 화면과 번역 라벨 색상에 모두 적용됩니다."));
+        {
+            LinearLayout root = section(page);
 
-        root.addView(title("런처 아이콘"));
-        LinearLayout iconRow = new LinearLayout(this);
-        iconRow.setOrientation(LinearLayout.HORIZONTAL);
-        int currentIcon = Prefs.of(this).getInt(Prefs.KEY_ICON, 0);
-        for (int i = 0; i < ICON_RES.length; i++) {
-            final int idx = i;
-            ImageView iv = new ImageView(this);
-            iv.setImageResource(ICON_RES[i]);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
-            lp.rightMargin = dp(8);
-            iv.setLayoutParams(lp);
-            if (i == currentIcon) {
-                GradientDrawable border = new GradientDrawable();
-                border.setCornerRadius(dp(14));
-                border.setStroke(dp(3), ThemeUtil.accent());
-                iv.setBackground(border);
-                iv.setPadding(dp(3), dp(3), dp(3), dp(3));
-            }
-            iv.setOnClickListener(v -> setLauncherIcon(idx));
-            iconRow.addView(iv);
+            root.addView(title("번역 모델 (중국어 → 한국어, 온디바이스)"));
+            modelStatus = body("모델 상태 확인 중…");
+            root.addView(modelStatus);
+            root.addView(button("번역 모델 다운로드", this::downloadModel));
+            refreshModelStatus();
+    
         }
-        root.addView(iconRow);
-        root.addView(body("현재 아이콘: " + ICON_NAMES[currentIcon]
-                + "\n아이콘을 누르면 런처 아이콘이 바뀝니다. 잠시 후 반영될 수 있어요."));
+        {
+            LinearLayout root = section(page);
 
+            root.addView(title("시작하기"));
+            root.addView(body("① 아래 권한 2가지를 허용하세요.\n"
+                    + "② 번역 모델을 한 번 다운로드하세요.\n"
+                    + "③ 타오바오를 열고 스크롤하다 멈추면 자동으로 번역됩니다.\n"
+                    + "플로팅 버튼(译→한)을 짧게 누르면 자동 번역을 켜고 끕니다.\n길게 누르면 OFF 상태에서도 현재 화면만 번역합니다."));
+        }
+        } else if(index == 1) {
+        {
+            LinearLayout root = section(page);
+            root.addView(title("쇼핑 용어집"));
+            root.addView(featureSwitch("쇼핑 용어집 (쿠폰·미개봉·펜 포함 여부 등 즉시 번역)",
+                    Prefs.KEY_GLOSSARY, true));
+            root.addView(button("개인 용어집 편집", this::editTerms));
+        }
+        {
+            LinearLayout root = section(page);
+            root.addView(title("가격과 단위"));
+            root.addView(featureSwitch("가격·단위 환산 (위안→원, 斤/克→g, 英寸→cm 등)", Prefs.KEY_PRICE, true));
+            LinearLayout rateRow = new LinearLayout(this);
+            rateRow.setOrientation(LinearLayout.HORIZONTAL);
+            TextView rateLabel = body("환율 1위안 = ");
+            EditText rateInput = new EditText(this);
+            rateInput.setText(String.valueOf((int) Prefs.cnyRate(this)));
+            rateInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            rateInput.setTextColor(ThemeUtil.text(this));
+            rateRow.addView(rateLabel);
+            rateRow.addView(rateInput);
+            rateRow.addView(body("원 (직접 입력하는 추정치)"));
+            root.addView(rateRow);
+            root.addView(button("환율 저장", () -> {
+                try {
+                    float r = Float.parseFloat(rateInput.getText().toString());
+                    if (r > 0 && r < 10000) {
+                        Prefs.of(this).edit().putFloat(Prefs.KEY_CNY_RATE, r).apply();
+                        Toast.makeText(this, "환율 저장: 1위안=" + (int) r + "원",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Exception ignored) { }
+            }));
+        }
+        {
+            LinearLayout root = section(page);
 
-        root.addView(title("기능 (각각 켜고 끌 수 있어요)"));
-        root.addView(featureSwitch("가격·단위 환산 (위안→원, 斤/克→g, 英寸→cm 등)", Prefs.KEY_PRICE, true));
-        LinearLayout rateRow = new LinearLayout(this);
-        rateRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView rateLabel = body("환율 1위안 = ");
-        EditText rateInput = new EditText(this);
-        rateInput.setText(String.valueOf((int) Prefs.cnyRate(this)));
-        rateInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        rateInput.setTextColor(ThemeUtil.text(this));
-        rateRow.addView(rateLabel);
-        rateRow.addView(rateInput);
-        rateRow.addView(body("원 (직접 입력하는 추정치)"));
-        root.addView(rateRow);
-        root.addView(button("환율 저장", () -> {
-            try {
-                float r = Float.parseFloat(rateInput.getText().toString());
-                if (r > 0 && r < 10000) {
-                    Prefs.of(this).edit().putFloat(Prefs.KEY_CNY_RATE, r).apply();
-                    Toast.makeText(this, "환율 저장: 1위안=" + (int) r + "원",
-                            Toast.LENGTH_SHORT).show();
+            root.addView(title("쇼핑 옵션 비교"));
+            root.addView(body("번역 후 원문 버튼으로 라벨을 숨기거나 되돌리세요. 비교를 눌러 옵션과 가격을 직접 선택한 뒤 A 또는 B로 저장하세요. 비교 내용은 앱을 전환하면 지워집니다."));
+    
+        }
+        } else if(index == 2) {
+        {
+            LinearLayout root = section(page);
+            root.addView(title("저장 및 읽기"));
+            root.addView(featureSwitch("번역 기록 저장 (이 기기에만, 기본 꺼짐)",
+                    Prefs.KEY_HISTORY, false));
+            root.addView(featureSwitch("기록에서 음성 읽어주기 (TTS)", Prefs.KEY_TTS, true));
+        }
+        {
+            LinearLayout root = section(page);
+
+            root.addView(title("번역 기록·즐겨찾기"));
+            if (!Prefs.history(this)) {
+                root.addView(body("기록 저장이 꺼져 있어요. 위에서 켜면 번역한 문장이 "
+                        + "이 기기에만 저장됩니다 (최대 100개)."));
+            } else {
+                java.util.List<HistoryStore.Entry> entries = HistoryStore.load(this);
+                root.addView(button(favoritesOnly ? "전체 기록 보기" : "즐겨찾기만 보기", () -> {
+                    favoritesOnly = !favoritesOnly;
+                    buildUi();
+                }));
+                if (favoritesOnly) entries.removeIf(e -> !e.fav);
+                if (entries.isEmpty()) root.addView(body(favoritesOnly ? "즐겨찾기가 없어요." : "아직 기록이 없어요."));
+                for (HistoryStore.Entry e : entries) {
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    Button star = new Button(this);
+                    star.setText(e.fav ? "★" : "☆");
+                    star.setOnClickListener(v -> {
+                        HistoryStore.toggleFav(this, e.src); buildUi();
+                    });
+                    row.addView(star);
+                    TextView tv = body(e.ko + "\n" + e.src);
+                    tv.setLayoutParams(new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    tv.setOnClickListener(v -> copyText(e.ko));
+                    row.addView(tv);
+                    if (Prefs.tts(this)) {
+                        Button speak = new Button(this);
+                        speak.setText("🔊");
+                        speak.setOnClickListener(v -> speak(e.ko));
+                        row.addView(speak);
+                    }
+                    root.addView(row);
                 }
-            } catch (Exception ignored) { }
-        }));
-        root.addView(featureSwitch("쇼핑 용어집 (쿠폰·미개봉·펜 포함 여부 등 즉시 번역)",
-                Prefs.KEY_GLOSSARY, true));
-        root.addView(button("개인 용어집 편집", this::editTerms));
-        root.addView(featureSwitch("번역 기록 저장 (이 기기에만, 기본 꺼짐)",
-                Prefs.KEY_HISTORY, false));
-        root.addView(featureSwitch("기록에서 음성 읽어주기 (TTS)", Prefs.KEY_TTS, true));
-        root.addView(featureSwitch("상·하단 영역 번역 제외 (탭바 등)",
-                Prefs.KEY_EXCLUDE_EDGES, true));
-        root.addView(featureSwitch("플로팅 버튼 위치 잠금 (끄면 드래그 이동)",
-                Prefs.KEY_BUTTON_LOCK, false));
-        root.addView(sliderRow("라벨 글자 크기", Prefs.KEY_LABEL_SCALE, 70, 160, "%"));
-        root.addView(sliderRow("라벨 투명도", Prefs.KEY_LABEL_ALPHA, 40, 100, "%"));
-        root.addView(sliderRow("스크롤 멈춤 감지 시간", Prefs.KEY_SCROLL_DELAY,
-                300, 1500, "ms"));
-
-        root.addView(title("번역 기록·즐겨찾기"));
-        if (!Prefs.history(this)) {
-            root.addView(body("기록 저장이 꺼져 있어요. 위에서 켜면 번역한 문장이 "
-                    + "이 기기에만 저장됩니다 (최대 100개)."));
+                root.addView(body("문장을 누르면 복사, ★는 즐겨찾기, 🔊는 읽어주기예요."));
+                root.addView(button("기록 전체 삭제", () -> {
+                    new android.app.AlertDialog.Builder(this)
+                        .setTitle("번역 기록을 모두 삭제할까요?")
+                        .setMessage("즐겨찾기도 삭제되며 되돌릴 수 없습니다.")
+                        .setNegativeButton("취소", null)
+                        .setPositiveButton("삭제", (dialog, which) -> {
+                            HistoryStore.clear(this);
+                            favoritesOnly = false;
+                            buildUi();
+                        }).show();
+                }));
+            }
+    
+        }
         } else {
-            java.util.List<HistoryStore.Entry> entries = HistoryStore.load(this);
-            root.addView(button(favoritesOnly ? "전체 기록 보기" : "즐겨찾기만 보기", () -> {
-                favoritesOnly = !favoritesOnly;
-                buildUi();
-            }));
-            if (favoritesOnly) entries.removeIf(e -> !e.fav);
-            if (entries.isEmpty()) root.addView(body(favoritesOnly ? "즐겨찾기가 없어요." : "아직 기록이 없어요."));
-            for (HistoryStore.Entry e : entries) {
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                Button star = new Button(this);
-                star.setText(e.fav ? "★" : "☆");
-                star.setOnClickListener(v -> {
-                    HistoryStore.toggleFav(this, e.src); buildUi();
+        {
+            LinearLayout root = section(page);
+
+            root.addView(title("테마"));
+            RadioGroup themeGroup = new RadioGroup(this);
+            String[][] themes = {{"system", "시스템 자동"}, {"light", "라이트"}, {"dark", "다크"}};
+            for (String[] th : themes) {
+                RadioButton rb = new RadioButton(this);
+                rb.setText(th[1]);
+                rb.setTextColor(ThemeUtil.text(this));
+                rb.setChecked(th[0].equals(Prefs.theme(this)));
+                rb.setOnClickListener(v -> {
+                    Prefs.of(this).edit().putString(Prefs.KEY_THEME, th[0]).apply();
+                    buildUi();
                 });
-                row.addView(star);
-                TextView tv = body(e.ko + "\n" + e.src);
-                tv.setLayoutParams(new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                tv.setOnClickListener(v -> copyText(e.ko));
-                row.addView(tv);
-                if (Prefs.tts(this)) {
-                    Button speak = new Button(this);
-                    speak.setText("🔊");
-                    speak.setOnClickListener(v -> speak(e.ko));
-                    row.addView(speak);
-                }
-                root.addView(row);
+                themeGroup.addView(rb);
             }
-            root.addView(body("문장을 누르면 복사, ★는 즐겨찾기, 🔊는 읽어주기예요."));
-            root.addView(button("기록 전체 삭제", () -> {
-                new android.app.AlertDialog.Builder(this)
-                    .setTitle("번역 기록을 모두 삭제할까요?")
-                    .setMessage("즐겨찾기도 삭제되며 되돌릴 수 없습니다.")
-                    .setNegativeButton("취소", null)
-                    .setPositiveButton("삭제", (dialog, which) -> {
-                        HistoryStore.clear(this);
-                        favoritesOnly = false;
-                        buildUi();
-                    }).show();
-            }));
+            root.addView(themeGroup);
+            root.addView(body("테마는 설정 화면과 번역 라벨 색상에 모두 적용됩니다."));
+    
         }
+        {
+            LinearLayout root = section(page);
+            root.addView(title("번역 표시"));
+            root.addView(featureSwitch("상·하단 영역 번역 제외 (탭바 등)",
+                    Prefs.KEY_EXCLUDE_EDGES, true));
+            root.addView(featureSwitch("플로팅 버튼 위치 잠금 (끄면 드래그 이동)",
+                    Prefs.KEY_BUTTON_LOCK, false));
+            root.addView(sliderRow("라벨 글자 크기", Prefs.KEY_LABEL_SCALE, 70, 160, "%"));
+            root.addView(sliderRow("라벨 투명도", Prefs.KEY_LABEL_ALPHA, 40, 100, "%"));
+            root.addView(sliderRow("스크롤 멈춤 감지 시간", Prefs.KEY_SCROLL_DELAY,
+                    300, 1500, "ms"));
+    
+        }
+        {
+            LinearLayout root = section(page);
 
-        root.addView(title("Pro (준비 중) 🔒"));
-        root.addView(body("핵심 자동 번역은 무료입니다. 아래 Pro 기능은 준비 중이에요.\n"
-                + "🔒 자동 재번역·자막 모드 (영상 자막 따라가기)\n"
-                + "🔒 AI 번역 엔진 (문맥 번역, 본인 API 키)\n"
-                + "🔒 기록 내보내기·동기화\n"
-                + "🔒 만화 모드 (세로쓰기)\n"
-                + "🔒 일본어·영어 등 추가 언어팩"));
-        root.addView(button("Pro 출시 알림 받기 (GitHub 릴리즈 구독)", () -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
-                        "https://github.com/WaraGe/AutoScreenTranslate/releases")));
-            } catch (Exception ignored) { }
-        }));
+            root.addView(title("번역 영역"));
+            root.addView(featureSwitch("지정한 영역만 인식", "crop", false));
+            root.addView(body("화면 가장자리에서 제외할 비율을 정하세요. 위·아래를 20%로 정하면 가운데 60%를 인식합니다. 이 설정이 상·하단 자동 제외보다 우선합니다."));
+            String[] sides = {"위", "아래", "왼쪽", "오른쪽"};
+            for (int i = 0; i < sides.length; i++) {
+                root.addView(sliderRow(sides[i] + " 제외", "edge" + i, 0, 45, "%"));
+            }
+        }
+        {
+            LinearLayout root = section(page);
 
-        root.addView(title("업데이트"));
-        root.addView(button("새 버전 확인", () -> UpdateChecker.check(this, true)));
-        root.addView(body("앱을 열 때 하루 한 번 GitHub 릴리즈를 확인하고, "
-                + "새 버전이 있으면 알려드립니다."));
+            root.addView(title("런처 아이콘"));
+            LinearLayout iconRow = new LinearLayout(this);
+            iconRow.setOrientation(LinearLayout.HORIZONTAL);
+            int currentIcon = Prefs.of(this).getInt(Prefs.KEY_ICON, 0);
+            for (int i = 0; i < ICON_RES.length; i++) {
+                final int idx = i;
+                ImageView iv = new ImageView(this);
+                iv.setContentDescription(ICON_NAMES[i]);
+                iv.setImageResource(ICON_RES[i]);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
+                lp.rightMargin = dp(8);
+                iv.setLayoutParams(lp);
+                if (i == currentIcon) {
+                    GradientDrawable border = new GradientDrawable();
+                    border.setCornerRadius(dp(14));
+                    border.setStroke(dp(3), ThemeUtil.accent());
+                    iv.setBackground(border);
+                    iv.setPadding(dp(3), dp(3), dp(3), dp(3));
+                }
+                iv.setOnClickListener(v -> setLauncherIcon(idx));
+                iconRow.addView(iv);
+            }
+            android.widget.HorizontalScrollView icons = new android.widget.HorizontalScrollView(this);
+            icons.addView(iconRow);
+            root.addView(icons);
+            root.addView(body("현재 아이콘: " + ICON_NAMES[currentIcon]
+                    + "\n아이콘을 누르면 런처 아이콘이 바뀝니다. 잠시 후 반영될 수 있어요."));
+    
+    
+        }
+        {
+            LinearLayout root = section(page);
 
+            root.addView(title("업데이트"));
+            root.addView(button("새 버전 확인", () -> UpdateChecker.check(this, true)));
+            root.addView(body("앱을 열 때 하루 한 번 GitHub 릴리즈를 확인하고, "
+                    + "새 버전이 있으면 알려드립니다."));
+    
+        }
+        {
+            LinearLayout root = section(page);
+
+            root.addView(title("Pro (준비 중) 🔒"));
+            root.addView(body("핵심 자동 번역은 무료입니다. 아래 Pro 기능은 준비 중이에요.\n"
+                    + "🔒 자동 재번역·자막 모드 (영상 자막 따라가기)\n"
+                    + "🔒 AI 번역 엔진 (문맥 번역, 본인 API 키)\n"
+                    + "🔒 기록 내보내기·동기화\n"
+                    + "🔒 만화 모드 (세로쓰기)\n"
+                    + "🔒 일본어·영어 등 추가 언어팩"));
+            root.addView(button("Pro 출시 알림 받기 (GitHub 릴리즈 구독)", () -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                            "https://github.com/WaraGe/AutoScreenTranslate/releases")));
+                } catch (Exception ignored) { }
+            }));
+    
+        }
+        }
         currentScroll = scroll;
-        setContentView(scroll);
-        if (restoreY > 0) scroll.post(() -> scroll.scrollTo(0, restoreY));
+        content.removeAllViews();
+        content.addView(scroll,new android.widget.FrameLayout.LayoutParams(
+                Math.min(dp(740),getResources().getDisplayMetrics().widthPixels),-1,Gravity.CENTER_HORIZONTAL));
+        if (y > 0) scroll.post(() -> scroll.scrollTo(0,y));
     }
 
 
@@ -350,6 +489,7 @@ public class MainActivity extends Activity {
         Switch sw = new Switch(this);
         sw.setText(label);
         sw.setTextColor(ThemeUtil.text(this));
+        sw.setMinHeight(dp(48));
         sw.setChecked(Prefs.of(this).getBoolean(key, def));
         sw.setOnCheckedChangeListener((v, on) -> {
             Prefs.of(this).edit().putBoolean(key, on).apply();

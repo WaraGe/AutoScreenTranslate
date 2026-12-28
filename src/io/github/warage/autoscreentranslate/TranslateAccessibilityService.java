@@ -527,7 +527,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         v.setPadding(24, 20, 24, 20);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(42);
-        bg.setColor(Color.rgb(29, 54, 63));
+        bg.setColors(new int[]{0xf3346270,0xf5173346});
+        bg.setStroke(2,0x67ffffff);
         v.setBackground(bg);
         return v;
     }
@@ -545,7 +546,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
         box.setPadding(26, 24, 26, 24);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.rgb(17, 35, 43));
+        bg.setColors(new int[]{0xf4295056,0xfa172137});
+        bg.setStroke(2,0x55ffffff);
         bg.setCornerRadius(32);
         box.setBackground(bg);
         TextView summary = chip("");
