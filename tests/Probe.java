@@ -89,6 +89,15 @@ public class Probe extends Instrumentation {
             Rect a=new Rect(), b=new Rect();
             find("=번역").getBoundsInScreen(a);
             find("=설정").getBoundsInScreen(b);
+            long now = android.os.SystemClock.uptimeMillis();
+            android.view.MotionEvent down = android.view.MotionEvent.obtain(now, now, 0, a.centerX(), a.centerY(), 0);
+            android.view.MotionEvent move = android.view.MotionEvent.obtain(now, now + 40, 2, b.centerX(), b.centerY(), 0);
+            android.view.MotionEvent cancel = android.view.MotionEvent.obtain(now, now + 80, 3, b.centerX(), b.centerY(), 0);
+            ui.injectInputEvent(down, true); ui.injectInputEvent(move, true); ui.injectInputEvent(cancel, true);
+            down.recycle(); move.recycle(); cancel.recycle();
+            SystemClock.sleep(400);
+            find("화면 번역");
+            android.util.Log.i("ShopProbe", "Cancelled tab gesture preserved current screen");
             shell("input swipe "+a.centerX()+" "+a.centerY()+" "+b.centerX()+" "+b.centerY()+" 680");
             find("앱 설정");
             SystemClock.sleep(450);
