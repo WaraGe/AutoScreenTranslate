@@ -84,7 +84,20 @@ final class GlassTabs extends LinearLayout {
     }
     @Override public boolean onInterceptTouchEvent(MotionEvent e){return true;}
     @Override public boolean onTouchEvent(MotionEvent e){
-        if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){ choose(selected); return true; }
+        if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){
+            if(motion!=null) motion.cancel();
+            final float from=position, size=lift;
+            motion=ValueAnimator.ofFloat(0,1);
+            motion.setDuration(200);
+            motion.addUpdateListener(a->{
+                float f=(Float)a.getAnimatedValue();
+                position=from+(selected-from)*f;
+                lift=Math.max(0,size*(1-f));
+                update();
+            });
+            motion.start();
+            return true;
+        }
         if(e.getActionMasked()==MotionEvent.ACTION_DOWN && motion!=null) motion.cancel();
         position=Math.max(0,Math.min(3,e.getX()*4/Math.max(1,getWidth())-.5f));
         lift=1;
