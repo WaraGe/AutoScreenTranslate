@@ -140,7 +140,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     retryAfter = modelReady ? 0 : android.os.SystemClock.elapsedRealtime() + 30000L;
                     CaptureQueue.Request pending = waitingForModel;
                     waitingForModel = null;
-                    if (modelReady && !touchedResult && picker == null && rows.isEmpty() && queue.current(pending, currentPackage, Prefs.enabled(this))) {
+                    if (ModelRefresh.shouldRefresh(modelReady, touchedResult, picker != null,
+                            queue.current(pending, currentPackage, Prefs.enabled(this)))) {
                         request(pending.manual, 400);
                     }
                 });
