@@ -61,7 +61,19 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        TranslateAccessibilityService.menuResumed(true);
         buildUi();
+    }
+
+    @Override protected void onPause() {
+        TranslateAccessibilityService.menuResumed(false);
+        super.onPause();
+    }
+
+    private android.content.res.ColorStateList controls() {
+        return new android.content.res.ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},
+                new int[]{ThemeUtil.isDark(this)?0xff80eddb:0xff00756c,ThemeUtil.isDark(this)?0xff96aebd:0xff677e89});
     }
 
     private int dp(int v) {
@@ -189,7 +201,7 @@ public class MainActivity extends Activity {
             Switch enabled = new Switch(this);
             enabled.setText("자동 번역 켜기");
             enabled.setTextColor(ThemeUtil.text(this));
-            enabled.setMinHeight(dp(48));
+            enabled.setThumbTintList(controls()); enabled.setMinHeight(dp(48));
             enabled.setChecked(Prefs.enabled(this));
             enabled.setOnCheckedChangeListener((v, on) ->
                     Prefs.of(this).edit().putBoolean(Prefs.KEY_ENABLED, on).apply());
@@ -198,7 +210,7 @@ public class MainActivity extends Activity {
             Switch allApps = new Switch(this);
             allApps.setText("모든 앱에서 동작 (기본 꺼짐)");
             allApps.setTextColor(ThemeUtil.text(this));
-            allApps.setMinHeight(dp(48));
+            allApps.setThumbTintList(controls()); allApps.setMinHeight(dp(48));
             allApps.setChecked(Prefs.allApps(this));
             allApps.setOnCheckedChangeListener((v, on) ->
                     Prefs.of(this).edit().putBoolean(Prefs.KEY_ALL_APPS, on).apply());
@@ -352,6 +364,7 @@ public class MainActivity extends Activity {
                 RadioButton rb = new RadioButton(this);
                 rb.setText(th[1]);
                 rb.setTextColor(ThemeUtil.text(this));
+                rb.setButtonTintList(controls());
                 rb.setChecked(th[0].equals(Prefs.theme(this)));
                 rb.setOnClickListener(v -> {
                     Prefs.of(this).edit().putString(Prefs.KEY_THEME, th[0]).apply();
@@ -489,7 +502,7 @@ public class MainActivity extends Activity {
         Switch sw = new Switch(this);
         sw.setText(label);
         sw.setTextColor(ThemeUtil.text(this));
-        sw.setMinHeight(dp(48));
+        sw.setThumbTintList(controls()); sw.setMinHeight(dp(48));
         sw.setChecked(Prefs.of(this).getBoolean(key, def));
         sw.setOnCheckedChangeListener((v, on) -> {
             Prefs.of(this).edit().putBoolean(key, on).apply();

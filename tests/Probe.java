@@ -76,11 +76,15 @@ public class Probe extends Instrumentation {
                 ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
                 SystemClock.sleep(2000);
             }
-            find("译→한 ON");
+
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("화면 번역");
             SystemClock.sleep(450);
             shell("screencap -p /sdcard/home.png");
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo window : ui.getWindows())
+                if (lookup(window.getRoot(),"译→한 ON") != null)
+                    throw new AssertionError("Dock covers menus");
             Rect a=new Rect(), b=new Rect();
             find("=번역").getBoundsInScreen(a);
             find("=설정").getBoundsInScreen(b);
@@ -102,6 +106,7 @@ public class Probe extends Instrumentation {
             if(!find("모든 앱에서 동작").isChecked())tap("모든 앱에서 동작",false);
             if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
             shell("am start -W -n test.ast.fixture/.Shop");
+            find("译→한 ON");
             find("购物车");
             SystemClock.sleep(3800);
             find("원문");
@@ -138,7 +143,7 @@ public class Probe extends Instrumentation {
             if (tablet) {
                 ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
                 SystemClock.sleep(2400);
-                find("译→한 OFF");
+
                 shell("am start -W -n test.ast.fixture/.Shop");
                 find("购物车");
                 Rect portrait = new Rect();

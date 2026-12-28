@@ -104,6 +104,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         connected = true;
+        active = new java.lang.ref.WeakReference<>(this);
         readTerms();
         bg = Executors.newSingleThreadExecutor();
         Prefs.of(this).registerOnSharedPreferenceChangeListener(settings);
@@ -513,6 +514,20 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
     }
 
+    // Activity and service lifecycle callbacks both run on the main thread.
+    private static java.lang.ref.WeakReference<TranslateAccessibilityService> active =
+            new java.lang.ref.WeakReference<>(null);
+    private static int foregroundMenus;
+
+    static void menuResumed(boolean visible) {
+        foregroundMenus = Math.max(0, foregroundMenus + (visible ? 1 : -1));
+        TranslateAccessibilityService service = active.get();
+        if (service != null) {
+            if (visible) service.cancelScreen();
+            if (service.dock != null) service.dock.setVisibility(foregroundMenus > 0 ? View.GONE : View.VISIBLE);
+        }
+    }
+
     private android.widget.LinearLayout dock;
     private TextView original, compare;
     private View picker;
@@ -718,6 +733,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     return false;
             }
         });
+        dock.setVisibility(foregroundMenus > 0 ? View.GONE : View.VISIBLE);
         try { wm.addView(dock, lp); }
         catch (Exception e) { floatingButton = null; }
     }
@@ -737,6 +753,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         connected = false;
+        if (active.get() == this) active.clear();
         if (overlayOps != null) overlayOps.stopWatchingMode(overlayChanged);
         cancelScreen();
         Prefs.of(this).unregisterOnSharedPreferenceChangeListener(settings);
