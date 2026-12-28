@@ -35,6 +35,10 @@ public class ShoppingToolsTest {
             try { ShoppingTools.parseTerms(invalid); throw new AssertionError(invalid); }
             catch (IllegalArgumentException ok) {}
         }
+        assert "빨강".equals(ShoppingTools.glossary("红"));
+        assert "검정".equals(ShoppingTools.glossary("黑"));
+        assert "흰색".equals(ShoppingTools.glossary("白"));
+        assert ShoppingTools.glossary("红色套装")==null;
         assert "장바구니".equals(ShoppingTools.glossary("购 物 车"));
     }
 }

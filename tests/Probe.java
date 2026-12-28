@@ -166,6 +166,17 @@ public class Probe extends Instrumentation {
                 shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
                 find("AutoScreenTranslate");
             }
+            shell("am start -W -n test.ast.fixture/.Single");
+            find("=红");
+            SystemClock.sleep(2000);
+            tap("译→한 OFF",true);
+            find("비교");
+            tap("비교",false);
+            find("红   ·   빨강");
+            tap("닫기",false);
+            android.util.Log.i("ShopProbe", "Single Chinese color translated offline");
+            shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+            find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Dynamic");
             find("REVEAL PASSWORD FIELD");
             SystemClock.sleep(2500);
