@@ -21,8 +21,8 @@ final class GlassTabs extends LinearLayout {
     ValueAnimator motion;
     static GradientDrawable glass(Context c, int radius, boolean strong) {
         boolean night = ThemeUtil.isDark(c);
-        int[] colors = night ? (strong ? new int[]{0xf3304858,0xfa132331} : new int[]{0xbb304652,0xc81b293b})
-                : (strong ? new int[]{0xfaffffff,0xe4dbedf6} : new int[]{0xcaffffff,0x99f2faff});
+        int[] colors = night ? (strong ? new int[]{0xfa293754,0xfa142039} : new int[]{0xe729354d,0xf3202a40})
+                : (strong ? new int[]{0xfaffffff,0xf0e2eaff} : new int[]{0xfaffffff,0xeef9fbff});
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors);
         g.setCornerRadius(radius*c.getResources().getDisplayMetrics().density);
         g.setStroke(Math.max(1,Math.round(c.getResources().getDisplayMetrics().density)),night?0x35ffffff:0xeaffffff);
@@ -58,7 +58,7 @@ final class GlassTabs extends LinearLayout {
         for(int i=0;i<4;i++){
             TextView child=(TextView)getChildAt(i);
             float near=Math.max(0,1-Math.abs(position-i));
-            child.setTextColor(near>.51f?(dark?0xff9effea:0xff00574e):ThemeUtil.sub(getContext()));
+            child.setTextColor(near>.51f?(dark?0xffe1edff:0xff213c78):ThemeUtil.sub(getContext()));
             float ripple=1+near*lift*.09f;
             child.setScaleX(ripple);
             child.setScaleY(ripple);
@@ -98,7 +98,7 @@ final class GlassTabs extends LinearLayout {
         float inset=d*(6-4*lift);
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new LinearGradient(x-step/2,0,x+step/2,h,
-                dark?0xff235e70:0xff9eeadf,dark?0xff154552:0xffccedff,Shader.TileMode.CLAMP));
+                dark?0xff394f80:0xffc0d6ff,dark?0xff2e416a:0xffe2eaff,Shader.TileMode.CLAMP));
         c.drawRoundRect(x-step/2+inset,inset,x+step/2-inset,h-inset,h,h,paint);
         paint.setShader(null);
         paint.setStyle(Paint.Style.STROKE);

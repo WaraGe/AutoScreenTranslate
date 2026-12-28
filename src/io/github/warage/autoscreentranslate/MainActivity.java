@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
     private android.content.res.ColorStateList controls() {
         return new android.content.res.ColorStateList(
                 new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},
-                new int[]{ThemeUtil.isDark(this)?0xff80eddb:0xff00756c,ThemeUtil.isDark(this)?0xff96aebd:0xff677e89});
+                new int[]{ThemeUtil.isDark(this)?0xffadcaff:0xff435c92,ThemeUtil.isDark(this)?0xff96aebd:0xff677e89});
     }
 
     private int dp(int v) {
@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(s); t.setTextSize(17); t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         t.setTextColor(ThemeUtil.text(this));
-        t.setPadding(0, dp(2), 0, dp(12));
+        t.setPadding(0, 0, 0, dp(8));
         return t;
     }
 
@@ -99,12 +99,12 @@ public class MainActivity extends Activity {
     private Button button(String s, Runnable action) {
         Button b = new Button(this);
         b.setText(s);
-        b.setAllCaps(false);
+        b.setAllCaps(false); b.setMinHeight(dp(48)); b.setStateListAnimator(null); b.setElevation(0);
         b.setTextSize(15);
-        b.setTextColor(ThemeUtil.isDark(this)?0xffa6fff3:0xff005e59);
+        b.setTextColor(ThemeUtil.isDark(this)?0xffd0deff:0xff304775);
         b.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x3500af99),GlassTabs.glass(this,22,true),null));
-        b.setPadding(dp(12),dp(10),dp(12),dp(10));
+            android.content.res.ColorStateList.valueOf(0x3500af99),GlassTabs.glass(this,12,true),null));
+        b.setPadding(dp(16),dp(8),dp(16),dp(8));
         b.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -140,8 +140,8 @@ public class MainActivity extends Activity {
         boolean dark = ThemeUtil.isDark(this);
         android.widget.FrameLayout shell = new android.widget.FrameLayout(this);
         shell.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                dark ? new int[]{0xff103c40,0xff101d2c,0xff27283f} :
-                        new int[]{0xffbfeee6,0xffedf6fb,0xffd9dafa}));
+                dark ? new int[]{0xff19243d,0xff111725,0xff1b2438} :
+                        new int[]{0xffe5ecfa,0xfff4f6fa,0xffe5eaf6}));
         getWindow().setDecorFitsSystemWindows(false);
         getWindow().setStatusBarColor(0);
         getWindow().setNavigationBarColor(0);
@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
         int available = getResources().getDisplayMetrics().widthPixels;
         android.widget.FrameLayout.LayoutParams nav = new android.widget.FrameLayout.LayoutParams(
                 Math.min(dp(480),available-dp(32)),dp(72),Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);
-        nav.bottomMargin = dp(12);
+        nav.bottomMargin = dp(16);
         shell.addView(tabs,nav);
         setContentView(shell);
         android.view.WindowInsetsController ctl = getWindow().getInsetsController();
@@ -170,12 +170,34 @@ public class MainActivity extends Activity {
     private LinearLayout section(LinearLayout page) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(GlassTabs.glass(this,26,false));
-        box.setPadding(dp(18),dp(17),dp(18),dp(12));
+        box.setBackground(GlassTabs.glass(this,28,false));
+        box.setPadding(dp(16),dp(16),dp(16),dp(16));
+        box.setElevation(dp(2)); box.setOutlineSpotShadowColor(0x55354a71);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2);
-        lp.bottomMargin = dp(14);
+        lp.bottomMargin = dp(24);
         page.addView(box,lp);
         return box;
+    }
+
+    private boolean canCapture() {
+        android.view.accessibility.AccessibilityManager manager =
+                getSystemService(android.view.accessibility.AccessibilityManager.class);
+        if (manager == null) return false;
+        for (android.accessibilityservice.AccessibilityServiceInfo info :
+                manager.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+            if (info.getId()!=null && new ComponentName(this, TranslateAccessibilityService.class)
+                    .equals(ComponentName.unflattenFromString(info.getId()))) return true;
+        }
+        return false;
+    }
+
+    private void primary(Button button) {
+        GradientDrawable face = new GradientDrawable();
+        face.setCornerRadius(dp(12));
+        face.setColor(ThemeUtil.isDark(this)?0xffc4d6ff:0xff3455aa);
+        button.setTextColor(ThemeUtil.isDark(this)?0xff122349:0xffffffff);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x35ffffff), face, null));
     }
 
     private void showPage() {
@@ -184,29 +206,53 @@ public class MainActivity extends Activity {
         scroll.setVerticalScrollBarEnabled(false);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(16),dp(18),dp(16),dp(108));
+        page.setPadding(dp(16),dp(24),dp(16),dp(112));
         scroll.addView(page);
         TextView brand = body("AutoScreenTranslate   ·   v" + UpdateChecker.CURRENT_VERSION);
         brand.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         brand.setTextSize(13);
-        page.addView(brand);
+        page.addView(brand); page.setFocusableInTouchMode(true);
         TextView heading = title(new String[]{"화면 번역","쇼핑 도구","번역 기록","앱 설정"}[index]);
-        heading.setTextSize(29);
+        heading.setTextSize(28); heading.setPadding(0,0,0,dp(16));
         page.addView(heading);
         if(index == 0) {
         {
             LinearLayout root = section(page);
 
-            root.addView(title("자동 번역"));
+            GradientDrawable panel = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xff344e80,0xff1d305d});
+            panel.setCornerRadius(dp(28));
+            root.setBackground(panel);
+            TextView direction = body("중국어    →    한국어");
+            direction.setTextColor(0xffdbe6ff);
+            root.addView(direction);
+            boolean access = canCapture(), overlay = Settings.canDrawOverlays(this);
+            TextView readiness = title(!access ? "접근성 권한이 필요해요" :
+                    !overlay ? "화면 표시 권한이 필요해요" : "화면 번역 권한 준비 완료");
+            readiness.setTextColor(0xffffffff);
+            readiness.setTextSize(20);
+            root.addView(readiness);
+            if (!access || !overlay) {
+                Button next = button(!access ? "접근성 설정 열기" : "화면 표시 허용하기",
+                        () -> startActivity(!access ? new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) :
+                                new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName()))));
+                root.addView(next);
+            }
             Switch enabled = new Switch(this);
             enabled.setText("자동 번역 켜기");
-            enabled.setTextColor(ThemeUtil.text(this));
-            enabled.setThumbTintList(controls()); enabled.setMinHeight(dp(48));
+            enabled.setTextColor(0xffffffff);
+            enabled.setThumbTintList(android.content.res.ColorStateList.valueOf(0xffffffff));
+            enabled.setTrackTintList(new android.content.res.ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xff6796ff,0xff65738b})); enabled.setMinHeight(dp(48));
             enabled.setChecked(Prefs.enabled(this));
             enabled.setOnCheckedChangeListener((v, on) ->
                     Prefs.of(this).edit().putBoolean(Prefs.KEY_ENABLED, on).apply());
             root.addView(enabled);
     
+        }
+        {
+            LinearLayout root = section(page);
+            root.addView(title("번역 대상"));
             Switch allApps = new Switch(this);
             allApps.setText("모든 앱에서 동작 (기본 꺼짐)");
             allApps.setTextColor(ThemeUtil.text(this));
@@ -222,24 +268,12 @@ public class MainActivity extends Activity {
         {
             LinearLayout root = section(page);
 
-            root.addView(title("권한 설정"));
-            root.addView(body("1) 접근성 서비스에서 AutoScreenTranslate를 켜세요. "
-                    + "스크롤 멈춤 감지와 화면 캡처에 필요합니다.\n"
-                    + "2) 다른 앱 위에 표시를 허용하세요. 번역 라벨과 플로팅 버튼에 필요합니다."));
-            root.addView(button("접근성 설정 열기", () ->
-                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
-            root.addView(button("다른 앱 위에 표시 허용하기", () ->
-                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:" + getPackageName())))));
-    
-        }
-        {
-            LinearLayout root = section(page);
-
-            root.addView(title("번역 모델 (중국어 → 한국어, 온디바이스)"));
+            root.addView(title("오프라인 번역"));
             modelStatus = body("모델 상태 확인 중…");
             root.addView(modelStatus);
-            root.addView(button("번역 모델 다운로드", this::downloadModel));
+            Button model = button("번역 모델 다운로드", this::downloadModel);
+            if (canCapture() && Settings.canDrawOverlays(this)) primary(model);
+            root.addView(model);
             refreshModelStatus();
     
         }
@@ -247,7 +281,7 @@ public class MainActivity extends Activity {
             LinearLayout root = section(page);
 
             root.addView(title("시작하기"));
-            root.addView(body("① 아래 권한 2가지를 허용하세요.\n"
+            root.addView(body("① 접근성과 다른 앱 위 표시를 허용하세요.\n"
                     + "② 번역 모델을 한 번 다운로드하세요.\n"
                     + "③ 타오바오를 열고 스크롤하다 멈추면 자동으로 번역됩니다.\n"
                     + "플로팅 버튼(译→한)을 짧게 누르면 자동 번역을 켜고 끕니다.\n길게 누르면 OFF 상태에서도 현재 화면만 번역합니다."));
@@ -258,7 +292,9 @@ public class MainActivity extends Activity {
             root.addView(title("쇼핑 용어집"));
             root.addView(featureSwitch("쇼핑 용어집 (쿠폰·미개봉·펜 포함 여부 등 즉시 번역)",
                     Prefs.KEY_GLOSSARY, true));
-            root.addView(button("개인 용어집 편집", this::editTerms));
+            Button editor = button("개인 용어집 편집", this::editTerms);
+            primary(editor);
+            root.addView(editor);
         }
         {
             LinearLayout root = section(page);
@@ -269,7 +305,7 @@ public class MainActivity extends Activity {
             TextView rateLabel = body("환율 1위안 = ");
             EditText rateInput = new EditText(this);
             rateInput.setText(String.valueOf((int) Prefs.cnyRate(this)));
-            rateInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            rateInput.setMinHeight(dp(48)); rateInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
             rateInput.setTextColor(ThemeUtil.text(this));
             rateRow.addView(rateLabel);
             rateRow.addView(rateInput);
@@ -332,13 +368,13 @@ public class MainActivity extends Activity {
                     row.addView(tv);
                     if (Prefs.tts(this)) {
                         Button speak = new Button(this);
-                        speak.setText("🔊");
+                        speak.setText("듣기");
                         speak.setOnClickListener(v -> speak(e.ko));
                         row.addView(speak);
                     }
                     root.addView(row);
                 }
-                root.addView(body("문장을 누르면 복사, ★는 즐겨찾기, 🔊는 읽어주기예요."));
+                root.addView(body("문장을 누르면 복사, ★는 즐겨찾기, 듣기로 발음을 확인하세요."));
                 root.addView(button("기록 전체 삭제", () -> {
                     new android.app.AlertDialog.Builder(this)
                         .setTitle("번역 기록을 모두 삭제할까요?")
@@ -364,7 +400,7 @@ public class MainActivity extends Activity {
                 RadioButton rb = new RadioButton(this);
                 rb.setText(th[1]);
                 rb.setTextColor(ThemeUtil.text(this));
-                rb.setButtonTintList(controls());
+                rb.setButtonTintList(controls()); rb.setMinHeight(dp(48));
                 rb.setChecked(th[0].equals(Prefs.theme(this)));
                 rb.setOnClickListener(v -> {
                     Prefs.of(this).edit().putString(Prefs.KEY_THEME, th[0]).apply();
@@ -403,6 +439,19 @@ public class MainActivity extends Activity {
         {
             LinearLayout root = section(page);
 
+            root.addView(title("권한 설정"));
+            root.addView(body("1) 접근성 서비스에서 AutoScreenTranslate를 켜세요. "
+                    + "스크롤 멈춤 감지와 화면 캡처에 필요합니다.\n"
+                    + "2) 다른 앱 위에 표시를 허용하세요. 번역 라벨과 플로팅 버튼에 필요합니다."));
+            root.addView(button("접근성 설정 열기", () ->
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+            root.addView(button("다른 앱 위에 표시 허용하기", () ->
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())))));
+    
+        }
+        {
+            LinearLayout root = section(page);
             root.addView(title("런처 아이콘"));
             LinearLayout iconRow = new LinearLayout(this);
             iconRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -412,7 +461,7 @@ public class MainActivity extends Activity {
                 ImageView iv = new ImageView(this);
                 iv.setContentDescription(ICON_NAMES[i]);
                 iv.setImageResource(ICON_RES[i]);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
                 lp.rightMargin = dp(8);
                 iv.setLayoutParams(lp);
                 if (i == currentIcon) {
@@ -445,13 +494,13 @@ public class MainActivity extends Activity {
         {
             LinearLayout root = section(page);
 
-            root.addView(title("Pro (준비 중) 🔒"));
+            root.addView(title("개발 예정 기능"));
             root.addView(body("핵심 자동 번역은 무료입니다. 아래 Pro 기능은 준비 중이에요.\n"
-                    + "🔒 자동 재번역·자막 모드 (영상 자막 따라가기)\n"
-                    + "🔒 AI 번역 엔진 (문맥 번역, 본인 API 키)\n"
-                    + "🔒 기록 내보내기·동기화\n"
-                    + "🔒 만화 모드 (세로쓰기)\n"
-                    + "🔒 일본어·영어 등 추가 언어팩"));
+                    + "자동 재번역·자막 모드 (영상 자막 따라가기)\n"
+                    + "AI 번역 엔진 (문맥 번역, 본인 API 키)\n"
+                    + "기록 내보내기·동기화\n"
+                    + "만화 모드 (세로쓰기)\n"
+                    + "일본어·영어 등 추가 언어팩"));
             root.addView(button("Pro 출시 알림 받기 (GitHub 릴리즈 구독)", () -> {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
@@ -520,6 +569,11 @@ public class MainActivity extends Activity {
         TextView tv = body(label + ": " + cur + unit);
         box.addView(tv);
         SeekBar bar = new SeekBar(this);
+        bar.setMinimumHeight(dp(48));
+        android.content.res.ColorStateList tint = android.content.res.ColorStateList.valueOf(
+                ThemeUtil.isDark(this) ? 0xffadcaff : 0xff435c92);
+        bar.setProgressTintList(tint);
+        bar.setThumbTintList(tint);
         bar.setMax(max - min);
         bar.setProgress(Math.max(0, Math.min(max - min, cur - min)));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
