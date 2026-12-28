@@ -300,26 +300,42 @@ public class MainActivity extends Activity {
             LinearLayout root = section(page);
             root.addView(title("가격과 단위"));
             root.addView(featureSwitch("가격·단위 환산 (위안→원, 斤/克→g, 英寸→cm 등)", Prefs.KEY_PRICE, true));
-            LinearLayout rateRow = new LinearLayout(this);
-            rateRow.setOrientation(LinearLayout.HORIZONTAL);
-            TextView rateLabel = body("환율 1위안 = ");
+            root.addView(body("1위안당 원화 환율 · 직접 입력하는 추정치"));
             EditText rateInput = new EditText(this);
-            rateInput.setText(String.valueOf((int) Prefs.cnyRate(this)));
-            rateInput.setMinHeight(dp(48)); rateInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            rateInput.setContentDescription("위안 환율");
+            rateInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER |
+                    android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            rateInput.setSingleLine(true);
+            rateInput.setMinHeight(dp(48));
             rateInput.setTextColor(ThemeUtil.text(this));
-            rateRow.addView(rateLabel);
-            rateRow.addView(rateInput);
-            rateRow.addView(body("원 (직접 입력하는 추정치)"));
-            root.addView(rateRow);
+            rateInput.setText(new java.math.BigDecimal(Float.toString(Prefs.cnyRate(this)))
+                    .stripTrailingZeros().toPlainString());
+            root.addView(rateInput);
+            TextView sample = body("");
+            root.addView(sample);
+            Runnable preview = () -> {
+                float r = parseRate(rateInput.getText().toString());
+                sample.setText(r > 0 ? "예시  ¥100  " + ShoppingTools.priceLabel("¥100", r)
+                        : "1 이상 10,000 미만의 숫자를 소수점 둘째 자리까지 입력하세요.");
+            };
+            rateInput.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+                public void onTextChanged(CharSequence s,int start,int before,int count) {}
+                public void afterTextChanged(android.text.Editable text) { preview.run(); }
+            });
+            preview.run();
             root.addView(button("환율 저장", () -> {
-                try {
-                    float r = Float.parseFloat(rateInput.getText().toString());
-                    if (r > 0 && r < 10000) {
-                        Prefs.of(this).edit().putFloat(Prefs.KEY_CNY_RATE, r).apply();
-                        Toast.makeText(this, "환율 저장: 1위안=" + (int) r + "원",
-                                Toast.LENGTH_SHORT).show();
-                    }
-                } catch (Exception ignored) { }
+                float r = parseRate(rateInput.getText().toString());
+                if (r < 1) {
+                    rateInput.setError("환율을 확인하세요");
+                    rateInput.requestFocus();
+                    return;
+                }
+                Prefs.of(this).edit().putFloat(Prefs.KEY_CNY_RATE, r).apply();
+                Toast.makeText(this, "환율을 저장했어요", Toast.LENGTH_SHORT).show();
+                rateInput.clearFocus();
+                getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .hideSoftInputFromWindow(rateInput.getWindowToken(), 0);
             }));
         }
         {
@@ -365,6 +381,18 @@ public class MainActivity extends Activity {
                     tv.setLayoutParams(new LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                     tv.setOnClickListener(v -> copyText(e.ko));
+                    tv.setMinHeight(dp(48));
+                    tv.setOnLongClickListener(v -> {
+                        new android.app.AlertDialog.Builder(this)
+                            .setTitle("이 기록을 삭제할까요?")
+                            .setMessage(e.ko + "\n" + e.src)
+                            .setNegativeButton("취소", null)
+                            .setPositiveButton("삭제", (d, which) -> {
+                                HistoryStore.remove(this, e.src);
+                                buildUi();
+                            }).show();
+                        return true;
+                    });
                     row.addView(tv);
                     if (Prefs.tts(this)) {
                         Button speak = new Button(this);
@@ -374,7 +402,7 @@ public class MainActivity extends Activity {
                     }
                     root.addView(row);
                 }
-                root.addView(body("문장을 누르면 복사, ★는 즐겨찾기, 듣기로 발음을 확인하세요."));
+                root.addView(body("문장을 누르면 복사하고 길게 누르면 해당 기록을 삭제할 수 있어요. ★는 즐겨찾기입니다."));
                 root.addView(button("기록 전체 삭제", () -> {
                     new android.app.AlertDialog.Builder(this)
                         .setTitle("번역 기록을 모두 삭제할까요?")
@@ -517,6 +545,13 @@ public class MainActivity extends Activity {
         if (y > 0) scroll.post(() -> scroll.scrollTo(0,y));
     }
 
+
+    static float parseRate(String raw) {
+        String s = raw.trim().replace(',', '.');
+        if (!s.matches("[0-9]{1,4}([.][0-9]{1,2})?")) return 0;
+        float value = Float.parseFloat(s);
+        return value >= 1 && value < 10000 ? value : 0;
+    }
 
     private void editTerms() {
         EditText input = new EditText(this);
