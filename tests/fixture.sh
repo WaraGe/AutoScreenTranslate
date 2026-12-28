@@ -45,6 +45,15 @@ public class Shop extends android.app.Activity {
                 secret.setInputType(129);
                 secret.setHint("Dynamic password");
                 container.addView(secret,1);
+                android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+                Runnable churn = new Runnable() {
+                    int count = 0;
+                    public void run() {
+                        reveal.setText("Reveal password field " + count++);
+                        if (count < 120) handler.postDelayed(this, 35);
+                    }
+                };
+                handler.post(churn);
             });
             setContentView(container);
         } else if (this instanceof Sensitive) {
