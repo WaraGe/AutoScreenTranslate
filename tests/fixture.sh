@@ -34,6 +34,7 @@ public class Shop extends android.app.Activity {
         if (this instanceof Sensitive) {
             android.widget.LinearLayout box = new android.widget.LinearLayout(this);
             box.setOrientation(1);
+            box.setPadding(24,200,24,0);
             android.widget.EditText secret = new android.widget.EditText(this);
             secret.setHint("Password fixture");
             android.widget.TextView marker = new android.widget.TextView(this);

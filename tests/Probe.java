@@ -11,6 +11,7 @@ public class Probe extends Instrumentation {
     private StringBuilder visible;
     private AccessibilityNodeInfo lookup(AccessibilityNodeInfo n, String label) {
         if (n == null) return null;
+        if ("<password-field>".equals(label) && n.isPassword() && n.isVisibleToUser()) return n;
         if (n.getText()!=null) {
             String s=n.getText().toString();
             visible.append(s).append(" | ");
@@ -95,6 +96,7 @@ public class Probe extends Instrumentation {
             shell("am start -W -n test.ast.fixture/.Sensitive");
             find("购物车");
             find("Sensitive field test");
+            find("<password-field>");
             SystemClock.sleep(2400);
             tap("译→한 OFF",true);
             for (int i=0;i<12;i++) {
