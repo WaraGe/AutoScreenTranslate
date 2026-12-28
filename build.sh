@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # AutoScreenTranslate build without Gradle:
 #   fetch ML Kit AARs -> merge manifests/resources -> aapt2 -> javac -> d8
-#   -> zipalign -> apksigner (debug key, generated locally)
+#   -> zipalign -> apksigner (fixed release certificate)
 # Requires: JDK 17, Android SDK platform 35 + build-tools 35.0.0,
 # python3 + Pillow (icon generation; icons are text source, not committed PNGs).
-# Env: ANDROID_HOME (required), JAVA_HOME (optional), VERSION (default 0.1.1)
+# Env: ANDROID_HOME (required), JAVA_HOME (optional), VERSION (default 0.1.0)
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${VERSION:-0.1.1}"
+VERSION="${VERSION:-0.1.0}"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME}}"
 TOOLS="$SDK/build-tools/35.0.0"
 ANDROID_JAR="$SDK/platforms/android-35/android.jar"
@@ -22,6 +22,13 @@ OUT="AutoScreenTranslate-${VERSION}.apk"
 
 rm -rf "$WORK"
 mkdir -p "$WORK"/{classes,dex,gen,libs,assets,merged-res}
+
+# Run request ordering checks before downloading dependencies.
+"$JAVAC" -encoding UTF-8 --release 8 -d "$WORK/tests" \
+    src/io/github/warage/autoscreentranslate/CaptureQueue.java tests/CaptureQueueTest.java \
+    src/io/github/warage/autoscreentranslate/ShopSettings.java tests/ShopSettingsTest.java
+java -ea -cp "$WORK/tests" io.github.warage.autoscreentranslate.CaptureQueueTest
+java -ea -cp "$WORK/tests" io.github.warage.autoscreentranslate.ShopSettingsTest
 
 # Launcher icons are generated from text source (no binary PNGs in git).
 python3 tools/generate_icons.py
@@ -119,16 +126,22 @@ PY
 
 "$TOOLS/zipalign" -f -p 4 "$WORK/base.apk" "$WORK/aligned.apk"
 
-# Debug signing key: generated locally, never committed. Release APKs built
-# by CI use the same approach unless a real keystore secret is configured.
-KEYSTORE="${KEYSTORE:-$WORK/debug.keystore}"
-if [ ! -f "$KEYSTORE" ]; then
-    "$KEYTOOL" -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \
+# Test builds are explicitly separated from distributable builds.
+if [[ "${AST_TEST_ONLY:-0}" == 1 ]]; then
+    OUT="AutoScreenTranslate-${VERSION}-test.apk"
+    "$KEYTOOL" -genkeypair -keystore "$WORK/debug.keystore" -storepass android -keypass android \
         -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
         -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+    "$TOOLS/apksigner" sign --ks "$WORK/debug.keystore" --ks-pass pass:android \
+        --key-pass pass:android --out "$OUT" "$WORK/aligned.apk"
+else
+    : "${KEYSTORE:?Provide the existing private PKCS12 path outside build/}"
+    : "${AST_PASSWORD:?Set signing password}"
+    "$TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias autoscreentranslate \
+        --ks-pass env:AST_PASSWORD --key-pass env:AST_PASSWORD --out "$WORK/release.apk" "$WORK/aligned.apk"
+    VERSION="$VERSION" bash tools/verify-release.sh "$WORK/release.apk"
+    mv "$WORK/release.apk" "$OUT"
 fi
-"$TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
-    --key-pass pass:android --out "$OUT" "$WORK/aligned.apk"
 
 sha256sum "$OUT" | tee "$OUT.sha256"
 "$TOOLS/aapt" dump badging "$OUT" | sed -n '1,5p'

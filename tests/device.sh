@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+pkg=io.github.warage.autoscreentranslate
+adb wait-for-device
+adb logcat -c
+trap 'set +e; adb shell dumpsys window windows | grep -E "mCurrentFocus|mFrame|TouchableRegion" | tail -45; adb logcat -d | grep -E "occlusion|obscur|Untrusted|ShopProbe" | tail -35; adb logcat -d -s ShopProbe AndroidRuntime MLKit TextRecognizer NativePipeline | tail -80; adb logcat -d -b crash | tail -100' EXIT
+adb install --no-incremental -r AutoScreenTranslate-*.apk
+adb shell input keyevent 82
+launch() {
+  adb shell am start -W -n "$pkg/.MainActivity" | tee /tmp/start.txt
+  grep -q 'Status: ok' /tmp/start.txt
+  sleep 5
+  adb shell uiautomator dump /sdcard/start.xml
+  adb exec-out cat /sdcard/start.xml > /tmp/view.xml
+  if grep -q "Pixel Launcher isn" /tmp/view.xml; then
+    adb shell am force-stop com.google.android.apps.nexuslauncher
+    sleep 4
+    adb shell uiautomator dump /sdcard/start.xml
+    adb exec-out cat /sdcard/start.xml > /tmp/view.xml
+  fi
+  grep -o 'text="[^"]*"' /tmp/view.xml | cut -c1-100 | head -25 || true
+  grep -q "$pkg" /tmp/view.xml
+  grep -q 'AutoScreenTranslate' /tmp/view.xml
+  adb shell pidof "$pkg"
+}
+launch
+adb shell am force-stop "$pkg"
+launch
+adb install --no-incremental -r AutoScreenTranslate-*.apk
+launch
+bash tests/fixture.sh
+adb shell wm size 1080x2400
+adb shell wm density 360
+sleep 3
+adb shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+adb shell settings put secure enabled_accessibility_services "$pkg/.TranslateAccessibilityService"
+adb shell settings put secure accessibility_enabled 1
+sleep 4
+adb shell dumpsys accessibility > /tmp/accessibility
+grep -i 'TranslateAccessibilityService' /tmp/accessibility | cut -c1-200
+adb shell dumpsys window windows > /tmp/window
+grep -i "$pkg" /tmp/window | head -15 || true
+adb shell pidof "$pkg"
+adb shell am instrument -w test.ast.fixture/.Probe | tee /tmp/probe
+grep -q SHOP_CHECKS_OK /tmp/probe
+if adb logcat -b crash -d | grep -q "$pkg"; then exit 1; fi
+echo "Device smoke checks passed"

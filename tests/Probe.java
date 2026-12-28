@@ -1,0 +1,90 @@
+package test.ast.fixture;
+import android.app.*;
+import android.os.*;
+import android.view.accessibility.*;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.graphics.Rect;
+import java.util.*;
+public class Probe extends Instrumentation {
+    UiAutomation ui;
+    public void onCreate(Bundle b) { super.onCreate(b); start(); }
+    private StringBuilder visible;
+    private AccessibilityNodeInfo lookup(AccessibilityNodeInfo n, String label) {
+        if (n == null) return null;
+        if (n.getText()!=null) {
+            String s=n.getText().toString();
+            visible.append(s).append(" | ");
+            if (s.startsWith(label) && n.isVisibleToUser()) return n;
+        }
+        for (int i=0;i<n.getChildCount();i++){
+            AccessibilityNodeInfo v=lookup(n.getChild(i),label);
+            if(v!=null)return v;
+        }
+        return null;
+    }
+    AccessibilityNodeInfo find(String label) {
+        for(int i=0;i<36;i++){
+            visible=new StringBuilder();
+            for(AccessibilityWindowInfo w:ui.getWindows()){
+                AccessibilityNodeInfo n=lookup(w.getRoot(),label);
+                if(n!=null)return n;
+            }
+            SystemClock.sleep(500);
+        }
+        throw new AssertionError("Missing "+label+" in "+visible);
+    }
+    void tap(String label, boolean hold) throws Exception {
+        android.util.Log.i("ShopProbe", "Tap "+label);
+        AccessibilityNodeInfo node=find(label);
+        if (!hold && node.isClickable()) {
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                throw new AssertionError("Click failed: "+label);
+            SystemClock.sleep(900);
+            return;
+        }
+        Rect r=new Rect(); node.getBoundsInScreen(r);
+        String point=r.centerX()+" "+r.centerY();
+        android.util.Log.i("ShopProbe", label+" at "+r+" point "+point);
+        shell(hold?"input swipe "+point+" "+point+" 850":"input tap "+point);
+        SystemClock.sleep(750);
+    }
+    void shell(String cmd) throws Exception {
+        try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(cmd))){
+            while(in.read()!=-1) {}
+        }
+    }
+    public void onStart() {
+        Bundle report=new Bundle();
+        try {
+            ui=getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+            AccessibilityServiceInfo info=ui.getServiceInfo();
+            info.flags|=AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+            ui.setServiceInfo(info);
+            shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+            if(!find("모든 앱에서 동작").isChecked())tap("모든 앱에서 동작",false);
+            if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
+            shell("am start -W -n test.ast.fixture/.Shop");
+            find("购物车");
+            SystemClock.sleep(3800);
+            find("원문");
+            tap("원문",false);
+            find("번역");
+            tap("번역",false);
+            find("원문");
+            tap("비교",false);
+            tap("购物车   ·   장바구니",false);
+            tap("A 저장",false);
+            find("A   购物车");
+            tap("닫기",false);
+            tap("译→한 ON",false);
+            SystemClock.sleep(1300);
+            tap("译→한 OFF",true);
+            find("원문"); find("译→한 OFF");
+            report.putString("result","SHOP_CHECKS_OK");
+            finish(Activity.RESULT_OK,report);
+        } catch(Throwable t) {
+            report.putString("failure",android.util.Log.getStackTraceString(t));
+            finish(Activity.RESULT_CANCELED,report);
+        }
+    }
+}

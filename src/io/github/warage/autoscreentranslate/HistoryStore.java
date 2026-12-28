@@ -32,14 +32,20 @@ final class HistoryStore {
         return c.getSharedPreferences("history", Context.MODE_PRIVATE);
     }
 
-    static synchronized void add(Context c, String src, String ko) {
-        if (!Prefs.history(c)) return; // opt-in gate
-        if (src == null || ko == null || src.equals(ko)) return;
+    static synchronized void addBatch(Context c, java.util.Map<String, String> entries) {
+        if (entries.isEmpty() || !Prefs.history(c)) return;
         List<Entry> list = load(c);
-        for (Entry e : list) if (e.src.equals(src)) return; // dedupe
-        list.add(0, new Entry(src, ko, false, System.currentTimeMillis()));
+        java.util.Set<String> known = new java.util.HashSet<>();
+        for (Entry e : list) known.add(e.src);
+        boolean changed = false;
+        for (java.util.Map.Entry<String, String> e : entries.entrySet()) {
+            String src = e.getKey(), ko = e.getValue();
+            if (src == null || ko == null || src.equals(ko) || !known.add(src)) continue;
+            list.add(0, new Entry(src, ko, false, System.currentTimeMillis()));
+            changed = true;
+        }
         while (list.size() > MAX) list.remove(list.size() - 1);
-        save(c, list);
+        if (changed) save(c, list);
     }
 
     static synchronized List<Entry> load(Context c) {

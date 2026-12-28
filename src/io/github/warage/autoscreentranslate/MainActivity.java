@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
         header.setTextSize(26); header.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         header.setTextColor(ThemeUtil.text(this));
         root.addView(header);
-        root.addView(body("스크롤이 멈추면 타오바오 중국어를 한국어로 자동 번역합니다. "
+        root.addView(body("스크롤이 멈추면 중국어를 한국어로 자동 번역합니다. "
                 + "캡처는 메모리에서만 처리하고 저장·전송하지 않습니다. v"
                 + UpdateChecker.CURRENT_VERSION));
 
@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
         root.addView(body("① 아래 권한 2가지를 허용하세요.\n"
                 + "② 번역 모델을 한 번 다운로드하세요.\n"
                 + "③ 타오바오를 열고 스크롤하다 멈추면 자동으로 번역됩니다.\n"
-                + "플로팅 버튼(译→한)으로 언제든 켜고 끌 수 있어요."));
+                + "플로팅 버튼(译→한)을 짧게 누르면 자동 번역을 켜고 끕니다.\n길게 누르면 OFF 상태에서도 현재 화면만 번역합니다."));
 
         root.addView(title("자동 번역"));
         Switch enabled = new Switch(this);
@@ -124,12 +124,24 @@ public class MainActivity extends Activity {
         root.addView(enabled);
 
         Switch allApps = new Switch(this);
-        allApps.setText("모든 앱에서 동작 (기본: 타오바오·티몰만)");
+        allApps.setText("모든 앱에서 동작 (기본 꺼짐)");
         allApps.setTextColor(ThemeUtil.text(this));
         allApps.setChecked(Prefs.allApps(this));
         allApps.setOnCheckedChangeListener((v, on) ->
                 Prefs.of(this).edit().putBoolean(Prefs.KEY_ALL_APPS, on).apply());
         root.addView(allApps);
+        root.addView(body("기본 대상은 타오바오와 티몰입니다. 아래 두 앱은 개별로 추가할 수 있습니다."));
+        root.addView(featureSwitch("핀둬둬 · 拼多多", "pdd", false));
+        root.addView(featureSwitch("1688 · 阿里巴巴", "ali1688", false));
+        root.addView(title("번역 영역"));
+        root.addView(featureSwitch("지정한 영역만 인식", "crop", false));
+        root.addView(body("화면 가장자리에서 제외할 비율을 정하세요. 위·아래를 20%로 정하면 가운데 60%를 인식합니다. 이 설정이 상·하단 자동 제외보다 우선합니다."));
+        String[] sides = {"위", "아래", "왼쪽", "오른쪽"};
+        for (int i = 0; i < sides.length; i++) {
+            root.addView(sliderRow(sides[i] + " 제외", "edge" + i, 0, 45, "%"));
+        }
+        root.addView(title("쇼핑 옵션 비교"));
+        root.addView(body("번역 후 원문 버튼으로 라벨을 숨기거나 되돌리세요. 비교를 눌러 옵션과 가격을 직접 선택한 뒤 A 또는 B로 저장하세요. 비교 내용은 앱을 전환하면 지워집니다."));
 
         root.addView(title("권한 설정"));
         root.addView(body("1) 접근성 서비스에서 AutoScreenTranslate를 켜세요. "
@@ -267,7 +279,7 @@ public class MainActivity extends Activity {
                 + "🔒 자동 재번역·자막 모드 (영상 자막 따라가기)\n"
                 + "🔒 AI 번역 엔진 (문맥 번역, 본인 API 키)\n"
                 + "🔒 기록 내보내기·동기화\n"
-                + "🔒 영역 지정 번역, 만화 모드 (세로쓰기)\n"
+                + "🔒 만화 모드 (세로쓰기)\n"
                 + "🔒 일본어·영어 등 추가 언어팩"));
         root.addView(button("Pro 출시 알림 받기 (GitHub 릴리즈 구독)", () -> {
             try {
@@ -300,7 +312,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int cur = Prefs.of(this).getInt(key, key.equals(Prefs.KEY_SCROLL_DELAY)
-                ? 600 : key.equals(Prefs.KEY_LABEL_ALPHA) ? 92 : 100);
+                ? 600 : key.equals(Prefs.KEY_LABEL_ALPHA) ? 92 : key.startsWith("edge") ? 0 : 100);
         TextView tv = body(label + ": " + cur + unit);
         box.addView(tv);
         SeekBar bar = new SeekBar(this);
