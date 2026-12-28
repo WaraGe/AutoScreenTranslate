@@ -166,6 +166,21 @@ public class Probe extends Instrumentation {
                 shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
                 find("AutoScreenTranslate");
             }
+            shell("am start -W -n test.ast.fixture/.Dynamic");
+            find("REVEAL PASSWORD FIELD");
+            SystemClock.sleep(2500);
+            tap("译→한 OFF",true);
+            find("원문");
+            tap("REVEAL PASSWORD FIELD",false);
+            find("<password-field>");
+            SystemClock.sleep(1200);
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo w:ui.getWindows())
+                if (lookup(w.getRoot(),"원문")!=null || lookup(w.getRoot(),"비교")!=null)
+                    throw new AssertionError("Dynamic password left translation visible");
+            android.util.Log.i("ShopProbe","Dynamic password hides translations");
+            shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+            find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Sensitive");
             find("购物车");
             find("Sensitive field test");

@@ -203,6 +203,16 @@ public class TranslateAccessibilityService extends AccessibilityService {
         } finally { root.recycle(); }
     }
 
+    private final Runnable passwordCheck = () -> {
+        if (!connected || currentPackage.isEmpty()) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return;
+        try {
+            if (currentPackage.equals(String.valueOf(root.getPackageName())) && hasPassword(root, 0))
+                cancelScreen();
+        } finally { root.recycle(); }
+    };
+
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         CharSequence pkg = event.getPackageName();
         if (pkg == null) return;
@@ -210,7 +220,13 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && floatingButton == null)
             syncOverlayPermission();
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            if (event.isPassword() && currentPackage.contentEquals(pkg)) cancelScreen();
+            if (currentPackage.contentEquals(pkg)) {
+                if (event.isPassword()) cancelScreen();
+                else if (!rows.isEmpty() || picker != null || waitingForModel != null) {
+                    handler.removeCallbacks(passwordCheck);
+                    handler.postDelayed(passwordCheck, 150);
+                }
+            }
             return;
         }
         // Non-focusable controls, toast messages and scroll events from the
@@ -753,6 +769,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         connected = false;
+        handler.removeCallbacks(passwordCheck);
         if (active.get() == this) active.clear();
         if (overlayOps != null) overlayOps.stopWatchingMode(overlayChanged);
         cancelScreen();
