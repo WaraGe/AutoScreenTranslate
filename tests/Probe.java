@@ -167,11 +167,11 @@ public class Probe extends Instrumentation {
                 find("AutoScreenTranslate");
             }
             shell("am start -W -n test.ast.fixture/.Dynamic");
-            find("Reveal password field");
+            find("REVEAL PASSWORD FIELD");
             SystemClock.sleep(2500);
             tap("译→한 OFF",true);
             find("原文");
-            tap("Reveal password field",false);
+            tap("REVEAL PASSWORD FIELD",false);
             find("<password-field>");
             SystemClock.sleep(1200);
             visible = new StringBuilder();
