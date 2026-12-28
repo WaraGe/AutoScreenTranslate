@@ -76,6 +76,12 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Verify previous installation package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.1.0 -p AutoScreenTranslate-0.1.0.apk -D /tmp
+          echo "55242c15c00625051f49bd89c585637ecfc6402686dacef37abd1ef031a87418  /tmp/AutoScreenTranslate-0.1.0.apk" | sha256sum -c -
       - run: sudo chown "$USER" /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 15
@@ -85,7 +91,7 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          script: bash tests/device.sh
+          script: bash tests/upgrade.sh
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.repository == 'WaraGe/AutoScreenTranslate'
     needs: device
