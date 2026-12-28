@@ -167,6 +167,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
             };
 
     private void cancelScreen() {
+        handler.removeCallbacks(passwordCheck);
+        passwordCheckPending = false;
         touchedResult = false;
         queue.invalidate();
         waitingForModel = null;
@@ -203,7 +205,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
         } finally { root.recycle(); }
     }
 
+    private boolean passwordCheckPending;
     private final Runnable passwordCheck = () -> {
+        passwordCheckPending = false;
         if (!connected || currentPackage.isEmpty()) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
@@ -223,8 +227,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
             if (currentPackage.contentEquals(pkg)) {
                 if (event.isPassword()) cancelScreen();
                 else if (!rows.isEmpty() || picker != null || waitingForModel != null) {
-                    handler.removeCallbacks(passwordCheck);
-                    handler.postDelayed(passwordCheck, 150);
+                    if (!passwordCheckPending) {
+                        passwordCheckPending = true;
+                        handler.postDelayed(passwordCheck, 150);
+                    }
                 }
             }
             return;
