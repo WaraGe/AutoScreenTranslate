@@ -394,7 +394,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                             | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -415,7 +415,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
             original.setVisibility(View.GONE);
             compare.setVisibility(View.GONE);
         }
-        if (labelsView != null) labelsView.clearLabels();
+        if (labelsView != null) {
+            labelsView.setVisibility(View.GONE);
+            labelsView.clearLabels();
+        }
     }
 
     private android.widget.LinearLayout dock;
@@ -525,8 +528,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         original.setOnClickListener(v -> {
             if (labelsView == null) return;
             touchedResult = true;
-            boolean visible = labelsView.getAlpha() != 0f;
-            labelsView.setAlpha(visible ? 0f : 1f);
+            boolean visible = labelsView.getVisibility() == View.VISIBLE;
+            labelsView.setVisibility(visible ? View.GONE : View.VISIBLE);
             original.setText(visible ? "번역" : "원문");
         });
         compare.setOnClickListener(v -> { touchedResult = true; openPicker(); });
