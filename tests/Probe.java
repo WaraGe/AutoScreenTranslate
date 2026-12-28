@@ -60,6 +60,7 @@ public class Probe extends Instrumentation {
             AccessibilityServiceInfo info=ui.getServiceInfo();
             info.flags|=AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             ui.setServiceInfo(info);
+            find("译→한 ON");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             if(!find("모든 앱에서 동작").isChecked())tap("모든 앱에서 동작",false);
             if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
@@ -67,6 +68,9 @@ public class Probe extends Instrumentation {
             find("购物车");
             SystemClock.sleep(3800);
             find("원문");
+            shell("input tap 540 950");
+            SystemClock.sleep(650);
+            if (!find("购物车").isSelected()) throw new AssertionError("Overlay blocked screen tap");
             tap("원문",false);
             find("번역");
             tap("번역",false);
@@ -75,6 +79,12 @@ public class Probe extends Instrumentation {
             tap("购物车   ·   장바구니",false);
             tap("A 저장",false);
             find("A   购物车");
+            tap("购物车   ·   장바구니",false);
+            tap("B 저장",false);
+            if (!find("A   购物车").getText().toString().contains("B   购物车"))
+                throw new AssertionError("B not saved");
+            tap("초기화",false);
+            find("A   선택 전");
             tap("닫기",false);
             tap("译→한 ON",false);
             SystemClock.sleep(1300);

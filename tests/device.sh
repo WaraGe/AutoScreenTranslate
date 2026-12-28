@@ -12,8 +12,12 @@ launch() {
   sleep 5
   adb shell uiautomator dump /sdcard/start.xml
   adb exec-out cat /sdcard/start.xml > /tmp/view.xml
-  if grep -q "Pixel Launcher isn" /tmp/view.xml; then
-    adb shell am force-stop com.google.android.apps.nexuslauncher
+  if grep -Eq "(Pixel Launcher|Quickstep) isn" /tmp/view.xml; then
+    if grep -q "Quickstep isn" /tmp/view.xml; then
+      adb shell am force-stop com.android.launcher3
+    else
+      adb shell am force-stop com.google.android.apps.nexuslauncher
+    fi
     sleep 4
     adb shell uiautomator dump /sdcard/start.xml
     adb exec-out cat /sdcard/start.xml > /tmp/view.xml
@@ -32,10 +36,12 @@ bash tests/fixture.sh
 adb shell wm size 1080x2400
 adb shell wm density 360
 sleep 3
-adb shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+adb shell appops set "$pkg" SYSTEM_ALERT_WINDOW default
 adb shell settings put secure enabled_accessibility_services "$pkg/.TranslateAccessibilityService"
 adb shell settings put secure accessibility_enabled 1
 sleep 4
+adb shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+sleep 2
 adb shell dumpsys accessibility > /tmp/accessibility
 grep -i 'TranslateAccessibilityService' /tmp/accessibility | cut -c1-200
 adb shell dumpsys window windows > /tmp/window

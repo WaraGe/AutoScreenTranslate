@@ -20,7 +20,7 @@ final class ShoppingTools {
             {"包邮", "무료배송"}, {"运费", "배송비"}, {"快递", "택배"},
             {"发货", "발송"}, {"已发货", "발송됨"}, {"待发货", "발송 대기"},
             {"收货", "수령"}, {"确认收货", "수령 확인"}, {"退款", "환불"},
-            {"退货", "반품"}, {"换货", "교환"}, {"七天无理由", "7일 무료 반품"},
+            {"退货", "반품"}, {"换货", "교환"}, {"七天无理由", "7일 이내 단순 변심 반품"},
             {"退货运费险", "반품 배송비 보험"}, {"客服", "고객센터"},
             {"联系客服", "판매자 문의"}, {"店铺", "상점"}, {"进店", "상점 들어가기"},
             {"收藏", "찜"}, {"已收藏", "찜함"}, {"关注", "팔로우"},
@@ -81,7 +81,7 @@ final class ShoppingTools {
             if (wan) cny *= 10_000;
             if (cny <= 0 || cny > 10_000_000) return null;
             long krw = Math.round(cny * rate / 10.0) * 10;
-            return "≈" + String.format("%,d", krw) + "원";
+            return "≈" + String.format(java.util.Locale.KOREA, "%,d", krw) + "원";
         } catch (NumberFormatException e) { return null; }
     }
 
@@ -104,6 +104,7 @@ final class ShoppingTools {
         Matcher m = UNIT.matcher(src);
         StringBuilder out = new StringBuilder();
         int count = 0;
+        java.util.Set<String> seen = new java.util.HashSet<>();
         while (m.find() && count < 4) {
             String unit = m.group(3);
             double lo = parseNum(m.group(1));
@@ -111,7 +112,7 @@ final class ShoppingTools {
             if (m.group(2) != null) {
                 conv = convertRange(lo, parseNum(m.group(2)), unit);
             }
-            if (conv == null || out.indexOf(conv) >= 0) continue;
+            if (conv == null || !seen.add(conv)) continue;
             out.append(count == 0 ? " (" : ", ").append(conv);
             count++;
         }
@@ -146,7 +147,9 @@ final class ShoppingTools {
         // Same trailing unit label: "500g-1000g" -> "500-1000g".
         int i = a.length();
         while (i > 0 && !Character.isDigit(a.charAt(i - 1))) i--;
-        if (i < a.length() && b.endsWith(a.substring(i))) {
+        int j = b.length();
+        while (j > 0 && !Character.isDigit(b.charAt(j - 1))) j--;
+        if (i < a.length() && a.substring(i).equals(b.substring(j))) {
             return a.substring(0, i) + "-" + b;
         }
         return a + "-" + b;
@@ -165,7 +168,7 @@ final class ShoppingTools {
     }
 
     private static String trimNum(double v) {
-        if (v == Math.floor(v)) return String.format("%,d", (long) v);
+        if (v == Math.floor(v)) return String.format(java.util.Locale.KOREA, "%,d", (long) v);
         return String.valueOf(Math.round(v * 100) / 100.0);
     }
 }

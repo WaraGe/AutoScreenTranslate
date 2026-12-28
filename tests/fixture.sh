@@ -22,6 +22,7 @@ public class Shop extends android.app.Activity {
         super.onCreate(b);
         android.widget.TextView t = new android.widget.TextView(this);
         t.setGravity(17);
+        t.setOnClickListener(view -> view.setSelected(!view.isSelected()));
         t.setTextSize(34);
         t.setTextColor(0xff111111);
         t.setBackgroundColor(0xffffffff);
@@ -35,7 +36,7 @@ public class Shop extends android.app.Activity {
 }
 EOF
 javac --release 8 -cp "$jar" Shop.java Probe.java
-"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Probe.class
+"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Probe*.class
 "$tools/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o shop.apk
 zip -q shop.apk classes.dex
 keytool -genkeypair -keystore fixture.p12 -storepass android -keypass android -alias fixture -keyalg RSA -validity 1 -dname CN=Test
