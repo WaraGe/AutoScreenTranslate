@@ -80,13 +80,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release download v0.1.4 -p AutoScreenTranslate-0.1.4.apk -D /tmp; then
-            # Stacked PRs can test with the identical signed predecessor while publication is pending.
-            test "$GITHUB_EVENT_NAME" = pull_request
-            gh run download 52222957829 -n signed-apk -D /tmp/prior
-            cp /tmp/prior/AutoScreenTranslate-0.1.4.apk /tmp/
-          fi
-          echo "d048313fdf11c7244f85783d08bbe3417e591c087a0d72ac3d90ceadeb147750  /tmp/AutoScreenTranslate-0.1.4.apk" | sha256sum -c -
+          gh release download v0.1.5 -p AutoScreenTranslate-0.1.5.apk -D /tmp
+          echo "c672f5d9a2476c150d683a85a1497fd8d894e930ec52fcf2bdd0d0360d1468d3  /tmp/AutoScreenTranslate-0.1.5.apk" | sha256sum -c -
       - run: sudo chown "$USER" /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 15
@@ -97,6 +92,12 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash tests/upgrade.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: glass-preview-${{ matrix.api }}
+          path: previews/
+          if-no-files-found: warn
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.repository == 'WaraGe/AutoScreenTranslate'
     needs: device
