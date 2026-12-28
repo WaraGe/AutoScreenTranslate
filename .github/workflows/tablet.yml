@@ -29,9 +29,7 @@ jobs:
         run: |
           export VERSION=$(jq -r .version distribution/release.json)
           apk="AutoScreenTranslate-$VERSION.apk"
-          if ! gh release download "v$VERSION" -p "$apk"; then
-            gh run download 52206327957 -n signed-apk
-          fi
+          gh release download "v$VERSION" -p "$apk"
           echo "$(jq -r .sha256 distribution/release.json)  $apk" | sha256sum -c -
           bash tools/verify-release.sh "$apk"
           sudo chown "$USER" /dev/kvm
