@@ -27,16 +27,18 @@ final class UpdateChecker {
     private static final String API =
             "https://api.github.com/repos/WaraGe/AutoScreenTranslate/releases/latest";
     private static final String KEY_LAST_CHECK = "update_last_check";
-    private static final long DAY_MS = 24L * 60 * 60 * 1000;
-    static final String CURRENT_VERSION = "0.2.0";
+    private static final String KEY_LAST_ATTEMPT = "update_last_attempt";
+    static final String CURRENT_VERSION = "0.2.1";
 
     private UpdateChecker() {}
 
     static void check(Context ctx, boolean manual) {
         SharedPreferences prefs = Prefs.of(ctx);
         long now = System.currentTimeMillis();
-        if (!manual && now - prefs.getLong(KEY_LAST_CHECK, 0) < DAY_MS) return;
-        prefs.edit().putLong(KEY_LAST_CHECK, now).apply();
+        long last = prefs.getLong(KEY_LAST_CHECK, 0);
+        long attempt = prefs.getLong(KEY_LAST_ATTEMPT, 0);
+        if (!UpdateSchedule.shouldCheck(now, last, attempt, manual)) return;
+        prefs.edit().putLong(KEY_LAST_ATTEMPT, now).apply();
         new Thread(() -> {
             try {
                 HttpsURLConnection conn =
@@ -79,7 +81,14 @@ final class UpdateChecker {
                         new android.os.Handler(android.os.Looper.getMainLooper());
                 // The original debug releases reused these version numbers.
                 boolean stable = json.optString("body", "").contains("AST-SIGNER: 76822943f6c61c19bb0e6e0e657f924f86fb20b51681de451a116115f5fa58f6");
-                if (stable && isNewer(tag, CURRENT_VERSION)) {
+                if (!stable) {
+                    if (manual) main.post(() -> Toast.makeText(ctx,
+                            "서명 정보가 없는 릴리즈입니다. GitHub에서 직접 확인하세요",
+                            Toast.LENGTH_LONG).show());
+                    return;
+                }
+                prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply();
+                if (isNewer(tag, CURRENT_VERSION)) {
                     main.post(() -> showDialog(ctx, tag, download, pageUrl));
                 } else if (manual) {
                     main.post(() -> Toast.makeText(ctx,
