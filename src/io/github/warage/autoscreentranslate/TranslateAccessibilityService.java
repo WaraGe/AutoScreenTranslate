@@ -169,6 +169,25 @@ public class TranslateAccessibilityService extends AccessibilityService {
         handler.postDelayed(scheduled, delay);
     }
 
+    private int focusRevision;
+
+    // A foreground event can arrive before Android updates the active root.
+    // Only accept the delayed event if the actual root matches it.
+    private void confirmFocus(String target, int revision) {
+        if (!connected || revision != focusRevision || target.equals(currentPackage)) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return;
+        try {
+            if (!target.equals(String.valueOf(root.getPackageName()))) return;
+            if (hasPassword(root, 0)) { cancelScreen(); return; }
+            activeWindow = root.getWindowId();
+            optionA = optionB = "";
+            cache.evictAll();
+            currentPackage = target;
+            request(false, Prefs.scrollDelay(this));
+        } finally { root.recycle(); }
+    }
+
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         CharSequence pkg = event.getPackageName();
         if (pkg == null) return;
@@ -183,6 +202,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         // comparison list are not navigation in the target app.
         if (getPackageName().contentEquals(pkg)
                 && !MainActivity.class.getName().equals(String.valueOf(event.getClassName()))) return;
+        final int revision = ++focusRevision;
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (currentPackage.contentEquals(pkg) && activeWindow == event.getWindowId()) return;
             AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -191,6 +211,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     if (currentPackage.equals(String.valueOf(root.getPackageName()))
                             && root.getWindowId() == activeWindow && !currentPackage.contentEquals(pkg)) {
                         if (hasPassword(root, 0)) cancelScreen();
+                        final String target = pkg.toString();
+                        handler.postDelayed(() -> confirmFocus(target, revision), 350);
                         return;
                     }
                 } finally { root.recycle(); }
@@ -247,6 +269,15 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (next != null) handler.post(() -> begin(next));
     }
 
+    private void retryCapture(CaptureQueue.Request r) {
+        if (!connected || !queue.current(r, currentPackage, Prefs.enabled(this)) || !queue.retry(r)) {
+            finish(r);
+            return;
+        }
+        scheduled = () -> begin(r);
+        handler.postDelayed(scheduled, 550);
+    }
+
     private void begin(CaptureQueue.Request r) {
         if (queue.start(r) == null) return;
         if (!safeScreen(r)) { finish(r); return; }
@@ -266,7 +297,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                         }
                     } catch (RuntimeException ignored) { }
                     if (copy == null) {
-                        handler.post(() -> finish(r));
+                        handler.post(() -> retryCapture(r));
                         return;
                     }
                     Bitmap shot = copy;
@@ -285,7 +316,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 }
 
                 @Override public void onFailure(int errorCode) {
-                    handler.post(() -> finish(r));
+                    handler.post(() -> {
+                        if (errorCode == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
+                                || errorCode == ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR) retryCapture(r);
+                        else finish(r);
+                    });
                 }
             });
         } catch (RuntimeException e) { finish(r); }
@@ -300,7 +335,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
         try {
             recognizer.process(InputImage.fromBitmap(input, 0)).addOnCompleteListener(task -> {
                 input.recycle();
-                if (!task.isSuccessful() || !safeScreen(r)) { finish(r); return; }
+                if (!safeScreen(r)) { finish(r); return; }
+                if (!task.isSuccessful() || (!r.manual && task.getResult().getTextBlocks().isEmpty())) {
+                    retryCapture(r);
+                    return;
+                }
                 translateBlocks(r, task.getResult(), invScale, height, left, top, crop);
             });
         } catch (RuntimeException e) {

@@ -65,29 +65,63 @@ final class ShoppingTools {
         return GLOSSARY.get(s);
     }
 
-    // ¥99 / ￥1,299 / 99元 / 1.2万元 / RMB 99 / 99RMB / CNY99 / 人民币99 / 99块钱
-    private static final Pattern PRICE = Pattern.compile(
-            "(?:[¥￥]|(?i:RMB|CNY)|人民币)\\s*(\\d[\\d,]*(?:\\.\\d{1,2})?)\\s*(万)?"
-            + "|(\\d[\\d,]*(?:\\.\\d{1,2})?)\\s*(万)?\\s*(?:元|(?i:RMB|CNY)|人民币|块钱)");
+    private static final String PREFIX = "(?:[¥￥]|(?i:RMB|CNY)|人民币)";
+    private static final String SUFFIX = "(?:元|(?i:RMB|CNY)|人民币|块钱)";
+    private static final String NUMBER = "((?:[0-9]{1,3}(?:,[0-9]{3})++|[0-9]++)(?:\\.[0-9]{1,2})?)(?![0-9]|[.,][0-9])";
+    private static final String AMOUNT = "(" + PREFIX + ")?\\s*" + NUMBER + "\\s*(万)?\\s*(" + SUFFIX + ")?";
+    private static final Pattern RANGE = Pattern.compile("(?<![0-9.,])" + AMOUNT
+            + "\\s*[-~～–—至]\\s*" + AMOUNT + "(?![A-Za-z0-9])");
+    private static final Pattern PRICE = Pattern.compile("(?<![0-9.,])" + AMOUNT);
 
-    /** "¥99" -> "≈18,810원" using the user-set rate; null if no price. */
+    private static String normalize(String src) {
+        StringBuilder s = new StringBuilder(src.length());
+        for (int i = 0; i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (c >= '０' && c <= '９') c = (char) ('0' + c - '０');
+            if (c == '，' && i+1 < src.length() && Character.isDigit(src.charAt(i+1))) c = ',';
+            if (c == '．') c = '.';
+            if (c == '　' || c == '\u00a0') c = ' ';
+            s.append(c);
+        }
+        return s.toString();
+    }
+
+    private static String won(String num, boolean wan, float rate) {
+        double cny = parseNum(num) * (wan ? 10000 : 1);
+        if (!(cny > 0 && cny <= 10000000 && rate > 0 && rate < 100000)) return null;
+        long value = Math.round(cny * rate / 10.0) * 10;
+        return String.format(java.util.Locale.KOREA, "%,d", value);
+    }
+
     static String priceLabel(String src, float rate) {
-        Matcher m = PRICE.matcher(src);
-        if (!m.find()) return null;
-        String num = m.group(1) != null ? m.group(1) : m.group(3);
-        boolean wan = m.group(2) != null || m.group(4) != null;
-        try {
-            double cny = Double.parseDouble(num.replace(",", ""));
-            if (wan) cny *= 10_000;
-            if (cny <= 0 || cny > 10_000_000) return null;
-            long krw = Math.round(cny * rate / 10.0) * 10;
-            return "≈" + String.format(java.util.Locale.KOREA, "%,d", krw) + "원";
-        } catch (NumberFormatException e) { return null; }
+        if (src.length() > 1024 || !looksLikePrice(src)) return null;
+        String text = normalize(src);
+        Matcher range = RANGE.matcher(text);
+        while (range.find()) {
+            if (range.group(1) == null && range.group(8) == null
+                    && (range.group(4) == null || range.group(5) == null)) continue;
+            boolean sharedWan = range.group(7) != null && range.group(4) == null
+                    && range.group(5) == null && parseNum(range.group(2)) <= parseNum(range.group(6));
+            String a = won(range.group(2), range.group(3) != null || sharedWan, rate);
+            String b = won(range.group(6), range.group(7) != null, rate);
+            if (a != null && b != null) return "≈" + a + "~" + b + "원";
+        }
+        Matcher m = PRICE.matcher(text);
+        java.util.Set<String> values = new java.util.LinkedHashSet<>();
+        while (m.find() && values.size() < 3) {
+            if (m.group(1) == null && m.group(4) == null) continue;
+            String amount = won(m.group(2), m.group(3) != null, rate);
+            if (amount != null) values.add("≈" + amount + "원");
+        }
+        return values.isEmpty() ? null : String.join(" / ", values);
     }
 
     static boolean looksLikePrice(String src) {
-        return PRICE.matcher(src).find();
+        // Avoid scanning non-price OCR blocks with the full number parser.
+        return CURRENCY.matcher(src).find() && DIGIT.matcher(src).find();
     }
+    private static final Pattern DIGIT = Pattern.compile("[0-9０-９]");
+    private static final Pattern CURRENCY = Pattern.compile(PREFIX + "|" + SUFFIX);
 
     // Chinese shopping units, longest first so 千克 wins over 克 and
     // 平方米/厘米/毫米 win over 米. Optional range: "1-2斤", "500~1000克".
@@ -101,7 +135,7 @@ final class ShoppingTools {
      * "长30厘米" -> " (30cm)". Shares the price-conversion toggle.
      */
     static String unitSuffix(String src) {
-        Matcher m = UNIT.matcher(src);
+        Matcher m = UNIT.matcher(normalize(src));
         StringBuilder out = new StringBuilder();
         int count = 0;
         java.util.Set<String> seen = new java.util.HashSet<>();
@@ -125,7 +159,7 @@ final class ShoppingTools {
 
     /** Convert one value to a familiar unit label, or null to skip. */
     private static String convert(double v, String unit) {
-        if (v <= 0) return null;
+        if (v <= 0 || v > 100000000) return null;
         switch (unit) {
             case "斤": return grams(v * 500);
             case "两": return grams(v * 50);

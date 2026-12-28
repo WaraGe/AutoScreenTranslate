@@ -6,6 +6,7 @@ final class CaptureQueue {
     static final class Request {
         final String pkg;
         final boolean manual;
+        private boolean retried;
         Request(String pkg, boolean manual) {
             this.pkg = pkg;
             this.manual = manual;
@@ -32,6 +33,15 @@ final class CaptureQueue {
             return null;
         }
         return running = r;
+    }
+
+    // Allow exactly one retry for a transient capture error, never for a
+    // superseded request. The caller must still revalidate the screen.
+    boolean retry(Request r) {
+        if (r == null || r != running || r != latest || r.retried) return false;
+        r.retried = true;
+        running = null;
+        return true;
     }
 
     Request finish(Request r) {
