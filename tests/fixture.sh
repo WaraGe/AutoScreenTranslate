@@ -11,6 +11,7 @@ cat > AndroidManifest.xml <<'EOF'
   <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
   <instrumentation android:name=".Probe" android:targetPackage="test.ast.fixture" />
   <application android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <activity android:name=".Dynamic" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
     <activity android:name=".Sensitive" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
     <activity android:name=".Shop" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
   </application>
@@ -31,7 +32,22 @@ public class Shop extends android.app.Activity {
         android.widget.ScrollView list = new android.widget.ScrollView(this);
         t.setHeight(getResources().getDisplayMetrics().heightPixels + 180);
         list.addView(t);
-        if (this instanceof Sensitive) {
+        if (this instanceof Dynamic) {
+            android.widget.LinearLayout container = new android.widget.LinearLayout(this);
+            container.setOrientation(1);
+            container.setPadding(24,200,24,0);
+            android.widget.Button reveal = new android.widget.Button(this);
+            reveal.setText("Reveal password field");
+            container.addView(reveal);
+            container.addView(list);
+            reveal.setOnClickListener(v -> {
+                android.widget.EditText secret = new android.widget.EditText(this);
+                secret.setInputType(129);
+                secret.setHint("Dynamic password");
+                container.addView(secret,1);
+            });
+            setContentView(container);
+        } else if (this instanceof Sensitive) {
             android.widget.LinearLayout box = new android.widget.LinearLayout(this);
             box.setOrientation(1);
             box.setPadding(24,200,24,0);
@@ -49,12 +65,16 @@ public class Shop extends android.app.Activity {
     }
 }
 EOF
+cat > Dynamic.java <<'EOF'
+package test.ast.fixture;
+public final class Dynamic extends Shop {}
+EOF
 cat > Sensitive.java <<'EOF'
 package test.ast.fixture;
 public final class Sensitive extends Shop {}
 EOF
-javac --release 8 -cp "$jar" Shop.java Sensitive.java Probe.java
-"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Sensitive.class Probe*.class
+javac --release 8 -cp "$jar" Shop.java Sensitive.java Dynamic.java Probe.java
+"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Sensitive.class Dynamic.class Probe*.class
 "$tools/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o shop.apk
 zip -q shop.apk classes.dex
 keytool -genkeypair -keystore fixture.p12 -storepass android -keypass android -alias fixture -keyalg RSA -validity 1 -dname CN=Test
