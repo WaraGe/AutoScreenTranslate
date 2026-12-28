@@ -534,8 +534,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
         bg.setCornerRadius(32);
         box.setBackground(bg);
         TextView summary = chip("");
-        summary.setMaxLines(8);
-        summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        android.widget.ScrollView summaryScroll = new android.widget.ScrollView(this);
+        summaryScroll.addView(summary);
+        summaryScroll.setScrollbarFadingEnabled(false);
         Runnable refresh = () -> summary.setText("A   " + (optionA.isEmpty() ? "선택 전" : optionA)
                 + "\nB   " + (optionB.isEmpty() ? "선택 전" : optionB));
         refresh.run();
@@ -560,12 +561,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     if ("A 저장".equals(name)) optionA = value; else optionB = value;
                 }
                 refresh.run();
+                summaryScroll.scrollTo(0, 0);
                 for (android.widget.CheckBox choice : choices) choice.setChecked(false);
             });
         }
         box.addView(actions);
-        box.addView(summary);
-        box.addView(chip("비교할 항목을 선택하세요 · 최대 4개"));
+        box.addView(summaryScroll, new android.widget.LinearLayout.LayoutParams(-1, 0, 0.60f));
+        TextView count = chip("비교 항목 선택 · 0/4");
+        box.addView(count);
         android.widget.ScrollView list = new android.widget.ScrollView(this);
         android.widget.LinearLayout items = new android.widget.LinearLayout(this);
         items.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -578,7 +581,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
             check.setOnCheckedChangeListener((v, on) -> {
                 if (!on) checked.remove(row);
                 else if (checked.size() < 4) checked.add(row);
-                else v.setChecked(false);
+                else {
+                    v.setChecked(false);
+                    Toast.makeText(this, "항목을 최대 4개까지 선택할 수 있어요", Toast.LENGTH_SHORT).show();
+                }
+                count.setText("비교 항목 선택 · " + checked.size() + "/4");
             });
             items.addView(check);
             choices.add(check);

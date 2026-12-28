@@ -97,7 +97,9 @@ public class Probe extends Instrumentation {
             find("원문");
             tap("비교",false);
             tap("购物车   ·   장바구니",false);
+            find("비교 항목 선택 · 1/4");
             tap("A 저장",false);
+            find("비교 항목 선택 · 0/4");
             find("A   购物车");
             tap("购物车   ·   장바구니",false);
             tap("B 저장",false);

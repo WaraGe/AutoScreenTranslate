@@ -207,7 +207,7 @@ public class MainActivity extends Activity {
 
 
         root.addView(title("기능 (각각 켜고 끌 수 있어요)"));
-        root.addView(featureSwitch("가격·단위 환산 (위안→원, 斤/克→g, 毫升→ml 등)", Prefs.KEY_PRICE, true));
+        root.addView(featureSwitch("가격·단위 환산 (위안→원, 斤/克→g, 英寸→cm 등)", Prefs.KEY_PRICE, true));
         LinearLayout rateRow = new LinearLayout(this);
         rateRow.setOrientation(LinearLayout.HORIZONTAL);
         TextView rateLabel = body("환율 1위안 = ");
@@ -229,7 +229,7 @@ public class MainActivity extends Activity {
                 }
             } catch (Exception ignored) { }
         }));
-        root.addView(featureSwitch("쇼핑 용어집 (장바구니·쿠폰 등 즉시 번역)",
+        root.addView(featureSwitch("쇼핑 용어집 (쿠폰·미개봉·펜 포함 여부 등 즉시 번역)",
                 Prefs.KEY_GLOSSARY, true));
         root.addView(featureSwitch("번역 기록 저장 (이 기기에만, 기본 꺼짐)",
                 Prefs.KEY_HISTORY, false));
