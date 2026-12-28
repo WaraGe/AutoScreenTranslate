@@ -91,7 +91,11 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    private ScrollView currentScroll;
+    private boolean favoritesOnly;
+
     private void buildUi() {
+        int restoreY = currentScroll == null ? 0 : currentScroll.getScrollY();
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(ThemeUtil.bg(this));
         LinearLayout root = new LinearLayout(this);
@@ -245,7 +249,12 @@ public class MainActivity extends Activity {
                     + "이 기기에만 저장됩니다 (최대 100개)."));
         } else {
             java.util.List<HistoryStore.Entry> entries = HistoryStore.load(this);
-            if (entries.isEmpty()) root.addView(body("아직 기록이 없어요."));
+            root.addView(button(favoritesOnly ? "전체 기록 보기" : "즐겨찾기만 보기", () -> {
+                favoritesOnly = !favoritesOnly;
+                buildUi();
+            }));
+            if (favoritesOnly) entries.removeIf(e -> !e.fav);
+            if (entries.isEmpty()) root.addView(body(favoritesOnly ? "즐겨찾기가 없어요." : "아직 기록이 없어요."));
             for (HistoryStore.Entry e : entries) {
                 LinearLayout row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
@@ -270,7 +279,15 @@ public class MainActivity extends Activity {
             }
             root.addView(body("문장을 누르면 복사, ★는 즐겨찾기, 🔊는 읽어주기예요."));
             root.addView(button("기록 전체 삭제", () -> {
-                HistoryStore.clear(this); buildUi();
+                new android.app.AlertDialog.Builder(this)
+                    .setTitle("번역 기록을 모두 삭제할까요?")
+                    .setMessage("즐겨찾기도 삭제되며 되돌릴 수 없습니다.")
+                    .setNegativeButton("취소", null)
+                    .setPositiveButton("삭제", (dialog, which) -> {
+                        HistoryStore.clear(this);
+                        favoritesOnly = false;
+                        buildUi();
+                    }).show();
             }));
         }
 
@@ -293,7 +310,9 @@ public class MainActivity extends Activity {
         root.addView(body("앱을 열 때 하루 한 번 GitHub 릴리즈를 확인하고, "
                 + "새 버전이 있으면 알려드립니다."));
 
+        currentScroll = scroll;
         setContentView(scroll);
+        if (restoreY > 0) scroll.post(() -> scroll.scrollTo(0, restoreY));
     }
 
 
@@ -302,8 +321,10 @@ public class MainActivity extends Activity {
         sw.setText(label);
         sw.setTextColor(ThemeUtil.text(this));
         sw.setChecked(Prefs.of(this).getBoolean(key, def));
-        sw.setOnCheckedChangeListener((v, on) ->
-                Prefs.of(this).edit().putBoolean(key, on).apply());
+        sw.setOnCheckedChangeListener((v, on) -> {
+            Prefs.of(this).edit().putBoolean(key, on).apply();
+            if (Prefs.KEY_HISTORY.equals(key) || Prefs.KEY_TTS.equals(key)) buildUi();
+        });
         return sw;
     }
 

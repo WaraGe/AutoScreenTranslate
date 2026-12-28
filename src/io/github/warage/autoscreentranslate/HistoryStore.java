@@ -44,7 +44,12 @@ final class HistoryStore {
             list.add(0, new Entry(src, ko, false, System.currentTimeMillis()));
             changed = true;
         }
-        while (list.size() > MAX) list.remove(list.size() - 1);
+        while (list.size() > MAX) {
+            int index = list.size() - 1;
+            while (index >= 0 && list.get(index).fav) index--;
+            if (index < 0) break;
+            list.remove(index);
+        }
         if (changed) save(c, list);
     }
 
