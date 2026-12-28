@@ -92,7 +92,7 @@ public class Probe extends Instrumentation {
             find("원문"); find("译→한 OFF");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
-            shell("am start -W -n test.ast.fixture/.Shop --ez password true");
+            shell("am start -W -n test.ast.fixture/.Sensitive");
             find("购物车");
             find("Sensitive field test");
             SystemClock.sleep(2400);
