@@ -83,7 +83,8 @@ jobs:
           if ! gh release download v0.1.3 -p AutoScreenTranslate-0.1.3.apk -D /tmp; then
             # Stacked PRs can test with the identical signed predecessor while publication is pending.
             test "$GITHUB_EVENT_NAME" = pull_request
-            gh run download 52222013657 -n signed-apk -p AutoScreenTranslate-0.1.3.apk -D /tmp
+            gh run download 52222013657 -n signed-apk -D /tmp/prior
+            cp /tmp/prior/AutoScreenTranslate-0.1.3.apk /tmp/
           fi
           echo "5323192ce71ac3c1c7894d270565d4319ee76a309d9d2c48403eb9be40da9c1d  /tmp/AutoScreenTranslate-0.1.3.apk" | sha256sum -c -
       - run: sudo chown "$USER" /dev/kvm
