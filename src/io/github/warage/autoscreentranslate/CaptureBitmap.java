@@ -18,6 +18,15 @@ final class CaptureBitmap {
         }
     }
 
+    // Mask the app's own overlay before cropping or scaling. Both rectangles
+    // are in display pixels and Canvas clips a partially off-screen dock.
+    static void maskDock(Bitmap shot, android.graphics.Rect bounds) {
+        if (bounds.isEmpty()) return;
+        android.graphics.Paint paint = new android.graphics.Paint();
+        paint.setColor(android.graphics.Color.WHITE);
+        new android.graphics.Canvas(shot).drawRect(bounds, paint);
+    }
+
     static Frame prepare(Bitmap shot, int[] edges, int maxWidth) {
         Bitmap region = null, input = null;
         try {

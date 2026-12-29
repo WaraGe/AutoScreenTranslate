@@ -388,16 +388,26 @@ public class TranslateAccessibilityService extends AccessibilityService {
         int[] edges = new int[4];
         if (crop) for (int i = 0; i < 4; i++) edges[i] = prefs.getInt("edge" + i, 0);
         try {
+            Rect dockBounds = new Rect();
+            if (dock != null && dock.isShown()) {
+                int[] pos = new int[2];
+                dock.getLocationOnScreen(pos);
+                dockBounds.set(pos[0], pos[1], pos[0] + dock.getWidth(), pos[1] + dock.getHeight());
+            }
             takeScreenshot(Display.DEFAULT_DISPLAY, bg, new TakeScreenshotCallback() {
                 @Override public void onSuccess(ScreenshotResult result) {
                     Bitmap copy = null;
                     try (HardwareBuffer buffer = result.getHardwareBuffer()) {
                         Bitmap hw = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
                         if (hw != null) {
-                            try { copy = hw.copy(Bitmap.Config.ARGB_8888, false); }
+                            try { copy = hw.copy(Bitmap.Config.ARGB_8888, !dockBounds.isEmpty()); }
                             finally { hw.recycle(); }
                         }
-                    } catch (RuntimeException | OutOfMemoryError ignored) { }
+                        if (copy != null) CaptureBitmap.maskDock(copy, dockBounds);
+                    } catch (RuntimeException | OutOfMemoryError ignored) {
+                        if (copy != null) copy.recycle();
+                        copy = null;
+                    }
                     if (copy == null) {
                         handler.post(() -> retryCapture(r));
                         return;
