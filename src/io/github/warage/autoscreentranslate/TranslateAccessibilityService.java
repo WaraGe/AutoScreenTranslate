@@ -733,8 +733,17 @@ public class TranslateAccessibilityService extends AccessibilityService {
         resumeAutoRefresh();
     }
 
+    private void dismissPicker() {
+        if (picker == null) return;
+        // Changes underneath the comparison window may be coalesced or
+        // absent. Refresh once on user dismissal in auto mode. Programmatic
+        // cancellation and manual-only mode must never start a new capture.
+        if (Prefs.enabled(this)) pendingAutoRefresh = true;
+        closePicker();
+    }
+
     private void openPicker() {
-        if (picker != null) { closePicker(); return; }
+        if (picker != null) { dismissPicker(); return; }
         if (rows.isEmpty()) return;
         android.widget.LinearLayout box = new android.widget.LinearLayout(this);
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -760,7 +769,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             button.setGravity(Gravity.CENTER);
             actions.addView(button, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
             button.setOnClickListener(v -> {
-                if ("닫기".equals(name)) { closePicker(); return; }
+                if ("닫기".equals(name)) { dismissPicker(); return; }
                 if ("초기화".equals(name)) {
                     optionA = optionB = "";
                 } else {
