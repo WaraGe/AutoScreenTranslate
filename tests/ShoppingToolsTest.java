@@ -8,6 +8,10 @@ public class ShoppingToolsTest {
         assert " (500ml-1L)".equals(ShoppingTools.unitSuffix("500~1000毫升"));
         assert " (150g, 50g)".equals(ShoppingTools.unitSuffix("150克 50克 150克"));
         assert " (500-1,000g)".equals(ShoppingTools.unitSuffix("1-2斤"));
+        assert " (750g)".equals(ShoppingTools.unitSuffix("1斤半"));
+        assert " (1.5L)".equals(ShoppingTools.unitSuffix("1升半"));
+        assert " (500-1,250g)".equals(ShoppingTools.unitSuffix("1-2斤半"));
+        assert " (500g)".equals(ShoppingTools.unitSuffix("1斤半价"));
         assert " (1,000g)".equals(ShoppingTools.unitSuffix("1,000克"));
         assert " (1,000g)".equals(ShoppingTools.unitSuffix("２斤"));
         assert " (250g)".equals(ShoppingTools.unitSuffix("0.5斤"));

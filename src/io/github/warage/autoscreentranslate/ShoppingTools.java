@@ -185,7 +185,7 @@ final class ShoppingTools {
     private static final Pattern UNIT = Pattern.compile(
             "(?<![0-9.,])((?:[0-9]{1,3}(?:,[0-9]{3})++|[0-9]++)(?:\\.[0-9]+)?)(?![0-9]|[.,][0-9])"
             + "(?:\\s*[-~～]\\s*((?:[0-9]{1,3}(?:,[0-9]{3})++|[0-9]++)(?:\\.[0-9]+)?)(?![0-9]|[.,][0-9]))?"
-            + "\\s*(千克|公斤|克|毫升|升|平方米|厘米|毫米|米|英寸|斤|两)");
+            + "\\s*(千克|公斤|克|毫升|升|平方米|厘米|毫米|米|英寸|斤|两)(?:\\s*(半)(?!价))?");
 
     /**
      * Append unit conversions found in the block, e.g.
@@ -209,9 +209,12 @@ final class ShoppingTools {
             }
             String unit = m.group(3);
             double lo = parseNum(m.group(1));
-            String conv = convert(lo, unit);
+            boolean half = m.group(4) != null;
+            String conv;
             if (m.group(2) != null) {
-                conv = convertRange(lo, parseNum(m.group(2)), unit);
+                conv = convertRange(lo, parseNum(m.group(2)) + (half ? 0.5 : 0), unit);
+            } else {
+                conv = convert(lo + (half ? 0.5 : 0), unit);
             }
             if (conv == null || !seen.add(conv)) continue;
             out.append(count == 0 ? " (" : ", ").append(conv);
