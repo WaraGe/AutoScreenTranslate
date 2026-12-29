@@ -59,6 +59,13 @@ public class ShoppingToolsTest {
         assert !ShoppingTools.splitOptions("红色\n黑色套装", colors, t, true);
         assert !ShoppingTools.splitOptions("不\n含笔", java.util.Arrays.asList("不","含笔"), t, true);
         assert !ShoppingTools.splitOptions("红色\n黑色", colors, ShoppingTools.parseTerms("红色黑色=두 가지 색상"), true);
+        assert ShoppingTools.splitOptions("红色\n果色", java.util.Arrays.asList("红色","果色"), t, true);
+        assert !ShoppingTools.splitOptions("红色\n果色套装", java.util.Arrays.asList("红色","果色套装"), t, true);
+        assert ShoppingTools.shortColor("果 色");
+        assert !ShoppingTools.knownColor("果色");
+        assert !ShoppingTools.knownColor("颜色");
+        assert !ShoppingTools.knownColor("黑色外套");
+        assert ShoppingTools.knownColor("黑 色");
         assert ShoppingTools.splitOptions("笔\n黑色", java.util.Arrays.asList("笔","黑色"), t, true);
         assert "장바구니".equals(ShoppingTools.glossary("购 物 车"));
     }

@@ -497,24 +497,27 @@ public class Probe extends Instrumentation {
             report.putString("manual", "MANUAL_OPTION_RESET_OK");
             // Closely spaced options must be selectable independently even
             // when the recognizer returns a single multi-line text block.
-            runOnMainSync(() -> {
-                android.widget.TextView options = Changing.option.get();
-                options.setTextSize(60);
-                options.getLayoutParams().height = 800;
-                options.requestLayout();
-                options.setText("红色\n黑色");
-            });
-            SystemClock.sleep(1300);
-            tap("译→한 OFF",true);
-            find("원문");
-            tap("비교",false);
-            tap("红色   ·   빨강",false);
-            tap("黑色   ·   검정",false);
-            find("비교 항목 선택 · 2/4");
-            int optionCount = 0;
-            for (AccessibilityWindowInfo w : ui.getWindows()) optionCount += countOptions(w.getRoot());
-            if (optionCount != 2) throw new AssertionError("Unexpected OCR option count " + optionCount);
-            tap("닫기",false);
+            for (int colorSize : new int[]{60, 42}) {
+                runOnMainSync(() -> {
+                    android.widget.TextView options = Changing.option.get();
+                    options.setTextSize(colorSize);
+                    options.getLayoutParams().height = colorSize == 60 ? 800 : 500;
+                    options.requestLayout();
+                    options.setText("红色\n黑色");
+                });
+                SystemClock.sleep(1300);
+                tap("译→한 OFF",true);
+                find("원문");
+                tap("비교",false);
+                tap("红色   ·   빨강",false);
+                tap("黑色   ·   검정",false);
+                find("비교 항목 선택 · 2/4");
+                int optionCount = 0;
+                for (AccessibilityWindowInfo w : ui.getWindows()) optionCount += countOptions(w.getRoot());
+                if (optionCount != 2) throw new AssertionError("Unexpected OCR option count " + optionCount);
+                tap("닫기",false);
+            }
+            report.putString("smallColors", "SMALL_COLORS_OK");
             report.putString("colors", "COLOR_ROWS_OK");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");

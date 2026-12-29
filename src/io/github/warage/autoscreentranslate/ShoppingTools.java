@@ -133,23 +133,37 @@ final class ShoppingTools {
             + "\\s*[-~～–—至]\\s*" + AMOUNT + "(?![A-Za-z0-9])");
     private static final Pattern PRICE = Pattern.compile("(?<![0-9.,])" + AMOUNT);
 
+    static boolean shortColor(String text) {
+        String key = normalizeKey(text);
+        return key.length() == 2 && key.charAt(1) == '色'
+                && key.charAt(0) >= '\u4e00' && key.charAt(0) <= '\u9fff';
+    }
+
+    static boolean knownColor(String text) {
+        return shortColor(text) && !"颜色".equals(normalizeKey(text)) && glossary(text) != null;
+    }
+
     // OCR can group several option buttons into one block. Never pick words
     // out of a sentence or split a wrapped full-block glossary override.
     static boolean splitOptions(String block, java.util.List<String> lines,
                                 Map<String,String> personal, boolean convert) {
         if (lines.size() < 2 || translateTerm(block, personal) != null) return false;
         boolean hasTerm = false;
+        boolean allColors = true, knownColorPresent = false, allRecognized = true;
         StringBuilder joined = new StringBuilder();
         for (String line : lines) {
             joined.append(line);
+            allColors &= shortColor(line);
+            knownColorPresent |= knownColor(line);
             if (translateTerm(line, personal) != null) {
                 hasTerm = true;
             } else if (!convert || line.length() > 64 || !looksLikePrice(line)
                     || !PRICE.matcher(normalize(line.trim())).matches()) {
-                return false;
+                allRecognized = false;
             }
         }
-        return hasTerm && normalizeKey(block).equals(normalizeKey(joined.toString()));
+        return ((hasTerm && allRecognized) || (allColors && knownColorPresent))
+                && normalizeKey(block).equals(normalizeKey(joined.toString()));
     }
 
     private static String normalize(String src) {

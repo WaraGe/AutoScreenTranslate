@@ -445,13 +445,23 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
         try {
             recognizer.process(InputImage.fromBitmap(input, 0)).addOnCompleteListener(task -> {
-                input.recycle();
-                if (!safeScreen(r)) { finish(r); return; }
-                if (!task.isSuccessful() || (!r.manual && task.getResult().getTextBlocks().isEmpty())) {
-                    retryCapture(r);
-                    return;
-                }
-                translateBlocks(r, task.getResult(), invScale, height, left, top, crop);
+                List<Region> blocks;
+                Bitmap tile = null;
+                int index = -1;
+                try {
+                    if (!safeScreen(r)) { finish(r); return; }
+                    if (!task.isSuccessful() || (!r.manual && task.getResult().getTextBlocks().isEmpty())) {
+                        retryCapture(r);
+                        return;
+                    }
+                    blocks = collectRegions(task.getResult(), invScale, height, crop);
+                    if (r.manual && Prefs.glossary(this)) {
+                        index = colorToCheck(blocks);
+                        if (index >= 0) tile = CaptureBitmap.colorTile(input, blocks.get(index).bounds);
+                    }
+                } finally { input.recycle(); }
+                if (tile != null) recheckColor(r, blocks, index, tile, invScale, left, top);
+                else translateBlocks(r, blocks, invScale, left, top);
             });
         } catch (RuntimeException e) {
             input.recycle();
@@ -475,7 +485,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         return center >= screenH * 0.05f && center <= screenH * 0.92f;
     }
 
-    private void translateBlocks(CaptureQueue.Request request, Text text, float invScale, int screenH, int left, int top, boolean crop) {
+    private List<Region> collectRegions(Text text, float invScale, int screenH, boolean crop) {
         List<Region> blocks = new ArrayList<>();
         boolean convert = Prefs.priceConvert(this);
         boolean glossary = Prefs.glossary(this);
@@ -505,7 +515,47 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     || (glossary && terms.containsKey(ShoppingTools.normalizeKey(s))))
                 blocks.add(new Region(s, block.getBoundingBox()));
         }
+        return blocks;
+    }
+
+    // Only revisit an unknown two-character color beside another recognized
+    // color. Never reinterpret a personal term or delay automatic captures.
+    private int colorToCheck(List<Region> blocks) {
+        boolean known = false;
+        int candidate = -1;
+        for (int i = 0; i < blocks.size(); i++) {
+            Region block = blocks.get(i);
+            if (ShoppingTools.knownColor(block.text)) known = true;
+            else if (candidate < 0 && block.bounds.height() <= 160
+                    && ShoppingTools.shortColor(block.text)
+                    && ShoppingTools.translateTerm(block.text, terms) == null) candidate = i;
+        }
+        return known ? candidate : -1;
+    }
+
+    private void recheckColor(CaptureQueue.Request request, List<Region> blocks, int index,
+                              Bitmap tile, float invScale, int left, int top) {
+        try {
+            recognizer.process(InputImage.fromBitmap(tile, 0)).addOnCompleteListener(task -> {
+                tile.recycle();
+                if (!safeScreen(request)) { finish(request); return; }
+                if (task.isSuccessful()) {
+                    String second = ShoppingTools.normalizeKey(task.getResult().getText());
+                    if (ShoppingTools.knownColor(second))
+                        blocks.set(index, new Region(second, blocks.get(index).bounds));
+                }
+                translateBlocks(request, blocks, invScale, left, top);
+            });
+        } catch (RuntimeException | OutOfMemoryError ignored) {
+            tile.recycle();
+            translateBlocks(request, blocks, invScale, left, top);
+        }
+    }
+
+    private void translateBlocks(CaptureQueue.Request request, List<Region> blocks, float invScale, int left, int top) {
         if (blocks.isEmpty()) { finish(request); return; }
+        boolean convert = Prefs.priceConvert(this);
+        boolean glossary = Prefs.glossary(this);
         java.util.Map<String, String> history = new java.util.LinkedHashMap<>();
         List<OverlayLabelsView.Label> labels = new ArrayList<>();
         // Share one native ML Kit task per unique string in this frame.
