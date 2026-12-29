@@ -45,6 +45,15 @@ public final class CaptureQueueTest {
         assert q.retry(newer);
         q.invalidate();
         assert q.start(newer) == null;
+        CaptureQueue failing = new CaptureQueue();
+        CaptureQueue.Request broken = failing.schedule("shop", true);
+        assert failing.start(broken) == broken;
+        assert failing.retry(broken);
+        assert failing.start(broken) == broken;
+        assert !failing.retry(broken);
+        assert failing.finish(broken) == null;
+        CaptureQueue.Request afterFailure = failing.schedule("shop", true);
+        assert failing.start(afterFailure) == afterFailure;
         System.out.println("CaptureQueueTest passed");
     }
 }
