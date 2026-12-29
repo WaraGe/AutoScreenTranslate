@@ -209,14 +209,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     // Reconcile the active root when the floating control is used: a window
     // event may have arrived before Android updated the foreground root.
-    private void syncForegroundRoot() {
+    private boolean syncForegroundRoot() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return;
+        if (root == null) return false;
         try {
             CharSequence name = root.getPackageName();
-            if (name == null) return;
+            if (name == null) return false;
             String target = name.toString();
-            if (!isTargetApp(target)) return;
+            if (!isTargetApp(target)) return false;
             if (!target.equals(currentPackage)) {
                 optionA = optionB = "";
                 cache.evictAll();
@@ -224,6 +224,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             currentPackage = target;
             activeWindow = root.getWindowId();
             focusRevision++;
+            return true;
         } finally { root.recycle(); }
     }
 
@@ -272,7 +273,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     passwordCheckPending = true;
                     handler.postDelayed(passwordCheck, 150);
                 }
-                if (event.isPassword()) cancelScreen();
+                // One-shot results are snapshots. Discard them when the target
+                // text changes, without silently starting another capture.
+                if (event.isPassword() || (event.getWindowId() == activeWindow
+                        && !Prefs.enabled(this) && (event.getContentChangeTypes()
+                        & AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT) != 0)) cancelScreen();
                 else if (event.getWindowId() == activeWindow && isTargetApp(currentPackage)
                         && Prefs.enabled(this)
                         && (event.getContentChangeTypes() == 0 ||
@@ -286,8 +291,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             if (!currentPackage.contentEquals(pkg)) return;
             if (event.isPassword()) cancelScreen();
-            else if (isTargetApp(currentPackage) && Prefs.enabled(this))
-                autoRefresh(Prefs.scrollDelay(this) + 350);
+            else if (isTargetApp(currentPackage)) {
+                if (Prefs.enabled(this)) autoRefresh(Prefs.scrollDelay(this) + 350);
+                else if (event.getWindowId() == activeWindow) cancelScreen();
+            }
             return;
         }
         // Non-focusable controls, toast messages and scroll events from the
@@ -338,7 +345,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return false;
         try {
-            return r.pkg.equals(String.valueOf(root.getPackageName())) && !hasPassword(root, 0);
+            return r.pkg.equals(String.valueOf(root.getPackageName()))
+                    && r.acceptWindow(root.getWindowId()) && !hasPassword(root, 0);
         } finally { root.recycle(); }
     }
 
@@ -814,13 +822,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         lp.x = Prefs.of(this).getInt(Prefs.KEY_BTN_X, 24);
         lp.y = Prefs.of(this).getInt(Prefs.KEY_BTN_Y, 160);
         floatingButton.setOnLongClickListener(v -> {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root == null) return true;
-            try {
-                CharSequence name = root.getPackageName();
-                currentPackage = name == null ? "" : name.toString();
-            } finally { root.recycle(); }
-            if (!isTargetApp(currentPackage)) {
+            if (!syncForegroundRoot()) {
                 Toast.makeText(this, "번역 대상 앱에서 사용하세요", Toast.LENGTH_SHORT).show();
                 return true;
             }
