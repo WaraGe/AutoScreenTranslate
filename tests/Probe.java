@@ -8,7 +8,8 @@ import java.util.*;
 public class Probe extends Instrumentation {
     UiAutomation ui;
     private boolean tablet;
-    public void onCreate(Bundle b) { tablet = b != null && "1".equals(b.getString("tablet")); super.onCreate(b); start(); }
+    private String upgradeMode;
+    public void onCreate(Bundle b) { tablet = b != null && "1".equals(b.getString("tablet")); upgradeMode = b == null ? null : b.getString("upgradeMode"); super.onCreate(b); start(); }
     private StringBuilder visible;
     private AccessibilityNodeInfo lookup(AccessibilityNodeInfo n, String label) {
         if (n == null) return null;
@@ -114,6 +115,35 @@ public class Probe extends Instrumentation {
             AccessibilityServiceInfo info=ui.getServiceInfo();
             info.flags|=AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             ui.setServiceInfo(info);
+            if (upgradeMode != null) {
+                shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                for (int attempt = 0; attempt < 36; attempt++) {
+                    visible = new StringBuilder();
+                    AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+                    AccessibilityNodeInfo later = lookup(root, "나중에");
+                    if (later != null) {
+                        if (!later.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                            throw new AssertionError("Could not dismiss update prompt");
+                        SystemClock.sleep(1000);
+                        break;
+                    }
+                    if (lookup(root, "화면 번역") != null) break;
+                    SystemClock.sleep(500);
+                }
+                find("화면 번역");
+                AccessibilityNodeInfo allApps = find("모든 앱에서 동작");
+                if ("seed".equals(upgradeMode)) {
+                    if (allApps.isChecked()) tap("모든 앱에서 동작", false);
+                    tap("모든 앱에서 동작", false);
+                } else if (!"verify".equals(upgradeMode)) {
+                    throw new AssertionError("Unknown upgrade test mode");
+                }
+                if (!find("모든 앱에서 동작").isChecked())
+                    throw new AssertionError("All-apps preference not preserved");
+                report.putString("result", "UPGRADE_SETTINGS_OK");
+                finish(Activity.RESULT_OK, report);
+                return;
+            }
             if (tablet) {
                 ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
                 SystemClock.sleep(2000);
