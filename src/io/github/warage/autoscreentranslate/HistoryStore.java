@@ -77,6 +77,11 @@ final class HistoryStore {
         if (list.removeIf(e -> e.src.equals(src))) save(c, list);
     }
 
+    static synchronized boolean hasSavedData(Context c) {
+        // Allow removal even if an old entry cannot be parsed.
+        return !"[]".equals(prefs(c).getString(KEY, "[]"));
+    }
+
     static synchronized void clear(Context c) {
         prefs(c).edit().remove(KEY).apply();
     }

@@ -192,6 +192,17 @@ public class Probe extends Instrumentation {
                 finish(Activity.RESULT_OK, report);
                 return;
             }
+            // Inspect only synthetic clip data, never the device clipboard.
+            java.lang.reflect.Method makeClip = targetContext.getClassLoader().loadClass(
+                    "io.github.warage.autoscreentranslate.MainActivity")
+                    .getDeclaredMethod("translationClip", String.class);
+            makeClip.setAccessible(true);
+            android.content.ClipData clip = (android.content.ClipData) makeClip.invoke(null, "테스트 번역");
+            if (clip.getItemCount() != 1 || !"테스트 번역".contentEquals(clip.getItemAt(0).getText())
+                    || clip.getDescription().getExtras() == null
+                    || !clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"))
+                throw new AssertionError("Translation clip lost text or sensitivity flag");
+            report.putString("clip", "SENSITIVE_CLIP_OK");
             Class<?> serviceClass = targetContext.getClassLoader().loadClass(
                     "io.github.warage.autoscreentranslate.TranslateAccessibilityService");
             java.lang.reflect.Method sensitive = serviceClass.getDeclaredMethod("hasPassword",
@@ -516,6 +527,27 @@ public class Probe extends Instrumentation {
                     throw new AssertionError("Record remained");
                 find("≈");
                 android.util.Log.i("ShopProbe","Individual deletion preserved price");
+                tap("번역 기록 저장", false);
+                find("기록 저장이 꺼져 있어요. 이전 기록");
+                visible = new StringBuilder();
+                if (lookup(ui.getRootInActiveWindow(), "≈") != null)
+                    throw new AssertionError("History shown while disabled");
+                tap("기록 전체 삭제", false);
+                find("번역 기록을 모두 삭제할까요?");
+                tap("취소", false);
+                tap("번역 기록 저장", false);
+                find("≈");
+                tap("번역 기록 저장", false);
+                tap("기록 전체 삭제", false);
+                find("번역 기록을 모두 삭제할까요?");
+                tap("=삭제", false);
+                find("기록 저장이 꺼져 있어요. 위에서");
+                if (find("번역 기록 저장").isChecked())
+                    throw new AssertionError("Clearing history enabled recording");
+                tap("번역 기록 저장", false);
+                find("아직 기록이 없어요");
+                tap("번역 기록 저장", false);
+                report.putString("history", "CLEAR_WHILE_OFF_OK");
             }
             report.putString("result","SHOP_CHECKS_OK");
             finish(Activity.RESULT_OK,report);

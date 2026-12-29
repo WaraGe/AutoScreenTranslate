@@ -357,9 +357,12 @@ public class MainActivity extends Activity {
             LinearLayout root = section(page);
 
             root.addView(title("번역 기록·즐겨찾기"));
-            if (!Prefs.history(this)) {
-                root.addView(body("기록 저장이 꺼져 있어요. 위에서 켜면 번역한 문장이 "
-                        + "이 기기에만 저장됩니다 (최대 100개)."));
+            boolean recording = Prefs.history(this);
+            boolean retained = !recording && HistoryStore.hasSavedData(this);
+            if (!recording) {
+                root.addView(body(retained
+                        ? "기록 저장이 꺼져 있어요. 이전 기록은 이 기기에 남아 있습니다. 저장을 다시 켜지 않고도 삭제할 수 있어요."
+                        : "기록 저장이 꺼져 있어요. 위에서 켜면 번역한 문장이 이 기기에만 저장됩니다 (최대 100개)."));
             } else {
                 java.util.List<HistoryStore.Entry> entries = HistoryStore.load(this);
                 root.addView(button(favoritesOnly ? "전체 기록 보기" : "즐겨찾기만 보기", () -> {
@@ -403,6 +406,8 @@ public class MainActivity extends Activity {
                     root.addView(row);
                 }
                 root.addView(body("문장을 누르면 복사하고 길게 누르면 해당 기록을 삭제할 수 있어요. ★는 즐겨찾기입니다."));
+            }
+            if (recording || retained) {
                 root.addView(button("기록 전체 삭제", () -> {
                     new android.app.AlertDialog.Builder(this)
                         .setTitle("번역 기록을 모두 삭제할까요?")
@@ -631,11 +636,20 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    private static ClipData translationClip(String text) {
+        ClipData clip = ClipData.newPlainText("translation", text);
+        android.os.PersistableBundle extras = new android.os.PersistableBundle();
+        extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true);
+        clip.getDescription().setExtras(extras);
+        return clip;
+    }
+
     private void copyText(String text) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("translation", text));
-            Toast.makeText(this, "복사했어요", Toast.LENGTH_SHORT).show();
+            cm.setPrimaryClip(translationClip(text));
+            if (android.os.Build.VERSION.SDK_INT < 33)
+                Toast.makeText(this, "복사했어요", Toast.LENGTH_SHORT).show();
         }
     }
 
