@@ -63,7 +63,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35]
+        include:
+          - {api: 30, mode: phone}
+          - {api: 35, mode: phone}
+          - {api: 35, mode: tablet}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -91,11 +94,11 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          script: bash tests/upgrade.sh
+          script: ${{ matrix.mode == 'tablet' && 'bash tests/tablet.sh' || 'bash tests/upgrade.sh' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: glass-preview-${{ matrix.api }}
+          name: glass-preview-${{ matrix.api }}-${{ matrix.mode }}
           path: previews/
           if-no-files-found: warn
   publish:
