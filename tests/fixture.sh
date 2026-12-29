@@ -9,6 +9,7 @@ cd "$dir"
 cat > AndroidManifest.xml <<'EOF'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.ast.fixture">
   <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+  <queries><package android:name="io.github.warage.autoscreentranslate"/></queries>
   <instrumentation android:name=".Probe" android:targetPackage="test.ast.fixture" />
   <application android:theme="@android:style/Theme.Material.Light.NoActionBar">
     <activity android:name=".Single" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>

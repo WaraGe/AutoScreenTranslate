@@ -7,6 +7,10 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.view.View;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.text.TextUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +26,8 @@ final class OverlayLabelsView extends View {
     private final List<Label> labels = new ArrayList<>();
     private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final List<StaticLayout> textLayouts = new ArrayList<>();
 
     OverlayLabelsView(Context c) {
         super(c);
@@ -39,32 +44,34 @@ final class OverlayLabelsView extends View {
         bgPaint.setColor(ThemeUtil.labelBg(getContext()));
         bgPaint.setAlpha(alpha);
         textPaint.setColor(ThemeUtil.labelText(getContext()));
+        textLayouts.clear();
+        float scale = Prefs.labelScale(getContext()) / 100f;
+        for (Label label : labels) {
+            int width = Math.max(1, label.box.width());
+            int height = Math.max(1, label.box.height());
+            float size = Math.max(10f, Math.min(height * 0.92f, 64f) * scale);
+            StaticLayout candidate = LabelTextLayout.build(label.text, textPaint, width, height, size);
+            textLayouts.add(candidate);
+        }
         invalidate();
     }
 
-    void clearLabels() { labels.clear(); invalidate(); }
+    void clearLabels() { labels.clear(); textLayouts.clear(); invalidate(); }
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         float pad = 6f;
-        for (Label l : labels) {
+        for (int i = 0; i < labels.size(); i++) {
+            Label l = labels.get(i);
             RectF r = new RectF(l.box.left - pad, l.box.top - pad,
                     l.box.right + pad, l.box.bottom + pad);
             canvas.drawRoundRect(r, 10f, 10f, bgPaint);
             canvas.drawRoundRect(r, 10f, 10f, borderPaint);
-            float availW = Math.max(40f, r.width() - pad * 2);
-            float availH = Math.max(24f, r.height() - pad * 2);
-            float size = Math.min(availH * 0.92f, 64f) * Prefs.labelScale(getContext()) / 100f;
-            textPaint.setTextSize(size);
-            while (size > 14f && textPaint.measureText(l.text) > availW) {
-                size -= 2f;
-                textPaint.setTextSize(size);
-            }
-            Paint.FontMetrics fm = textPaint.getFontMetrics();
-            float baseline = r.centerY() - (fm.ascent + fm.descent) / 2f;
+            StaticLayout layout = textLayouts.get(i);
             canvas.save();
-            canvas.clipRect(r);
-            canvas.drawText(l.text, r.left + pad, baseline, textPaint);
+            canvas.clipRect(l.box);
+            canvas.translate(l.box.left, l.box.top + Math.max(0, (l.box.height() - layout.getHeight()) / 2f));
+            layout.draw(canvas);
             canvas.restore();
         }
     }

@@ -69,6 +69,25 @@ public class Probe extends Instrumentation {
     public void onStart() {
         Bundle report=new Bundle();
         try {
+            android.content.Context targetContext = getContext().createPackageContext(
+                    "io.github.warage.autoscreentranslate",
+                    android.content.Context.CONTEXT_INCLUDE_CODE | android.content.Context.CONTEXT_IGNORE_SECURITY);
+            Class<?> layoutClass = targetContext.getClassLoader().loadClass(
+                    "io.github.warage.autoscreentranslate.LabelTextLayout");
+            java.lang.reflect.Method buildLayout = layoutClass.getMethod("build",
+                    String.class, android.text.TextPaint.class, int.class, int.class, float.class);
+            android.text.TextPaint testPaint = new android.text.TextPaint(3);
+            String longText = "장바구니에 담고 무료배송을 확인하세요";
+            android.text.StaticLayout wrapped = (android.text.StaticLayout) buildLayout.invoke(
+                    null,longText,testPaint,120,100,18f);
+            if (wrapped.getLineCount() < 2 || wrapped.getHeight() > 100
+                    || wrapped.getEllipsisCount(wrapped.getLineCount()-1) != 0)
+                throw new AssertionError("Long translation should wrap without clipping");
+            android.text.StaticLayout limited = (android.text.StaticLayout) buildLayout.invoke(
+                    null,longText,testPaint,35,18,18f);
+            if (limited.getLineCount() != 1 || limited.getEllipsisCount(0) == 0)
+                throw new AssertionError("Short translation box should show an ellipsis");
+            android.util.Log.i("ShopProbe","Translation layout wraps and truncates visibly");
             ui=getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
             AccessibilityServiceInfo info=ui.getServiceInfo();
             info.flags|=AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
