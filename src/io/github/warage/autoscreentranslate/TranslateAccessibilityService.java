@@ -226,6 +226,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
             syncOverlayPermission();
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             if (currentPackage.contentEquals(pkg)) {
+                // A refresh and a password check may both be needed for the same
+                // subtree change. Do not leave existing translations visible
+                // while a new capture is debounced.
+                if (!event.isPassword() && (!rows.isEmpty() || picker != null || waitingForModel != null)
+                        && !passwordCheckPending) {
+                    passwordCheckPending = true;
+                    handler.postDelayed(passwordCheck, 150);
+                }
                 if (event.isPassword()) cancelScreen();
                 else if (event.getWindowId() == activeWindow && isTargetApp(currentPackage)
                         && Prefs.enabled(this) && picker == null && !touchedResult
@@ -233,11 +241,6 @@ public class TranslateAccessibilityService extends AccessibilityService {
                             (event.getContentChangeTypes() & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
                             | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE)) != 0)) {
                     request(false, Prefs.scrollDelay(this));
-                } else if (!rows.isEmpty() || picker != null || waitingForModel != null) {
-                    if (!passwordCheckPending) {
-                        passwordCheckPending = true;
-                        handler.postDelayed(passwordCheck, 150);
-                    }
                 }
             }
             return;

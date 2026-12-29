@@ -260,6 +260,9 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(2500);
             tap("译→한 OFF",true);
             find("원문");
+            tap("译→한 OFF",false);
+            find("译→한 ON");
+            find("원문");
             tap("REVEAL PASSWORD FIELD",false);
             find("<password-field>");
             SystemClock.sleep(1200);
@@ -268,6 +271,7 @@ public class Probe extends Instrumentation {
                 if (lookup(w.getRoot(),"원문")!=null || lookup(w.getRoot(),"비교")!=null)
                     throw new AssertionError("Dynamic password left translation visible");
             android.util.Log.i("ShopProbe","Dynamic password hides translations");
+            tap("译→한 ON",false);
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Sensitive");
