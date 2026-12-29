@@ -54,6 +54,19 @@ public final class CaptureQueueTest {
         assert failing.finish(broken) == null;
         CaptureQueue.Request afterFailure = failing.schedule("shop", true);
         assert failing.start(afterFailure) == afterFailure;
+        CaptureQueue errors = new CaptureQueue();
+        CaptureQueue.Request bad = errors.schedule("shop", true);
+        assert errors.start(bad) == bad;
+        int[] failures = {0};
+        TranslationDispatch.start(() -> { throw new IllegalStateException("simulated"); }, () -> {
+            failures[0]++;
+            errors.finish(bad);
+        });
+        assert failures[0] == 1;
+        CaptureQueue.Request after = errors.schedule("shop", true);
+        assert errors.start(after) == after;
+        TranslationDispatch.start(() -> {}, () -> { throw new AssertionError("unexpected failure"); });
+        assert errors.finish(after) == null;
         System.out.println("CaptureQueueTest passed");
     }
 }

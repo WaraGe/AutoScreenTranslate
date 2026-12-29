@@ -469,7 +469,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 }
                 if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
             } else {
-                try {
+                TranslationDispatch.start(() -> {
                     inFrame.computeIfAbsent(src, translator::translate)
                         .addOnSuccessListener(ko -> {
                             if (!queue.current(request, currentPackage, Prefs.enabled(this))) return;
@@ -485,10 +485,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
                         .addOnCompleteListener(t -> {
                             if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
                         });
-                } catch (RuntimeException failure) {
-                    // Synchronous ML Kit setup failures must not strand the capture queue.
+                }, () -> {
                     if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
-                }
+                });
             }
         }
     }
