@@ -476,6 +476,22 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(1600);
             assertManualResultCleared();
             report.putString("manual", "MANUAL_OPTION_RESET_OK");
+            // Closely spaced options must be selectable independently even
+            // when the recognizer returns a single multi-line text block.
+            runOnMainSync(() -> {
+                android.widget.TextView options = Changing.option.get();
+                options.setTextSize(42);
+                options.setText("红色\n黑色");
+            });
+            SystemClock.sleep(1300);
+            tap("译→한 OFF",true);
+            find("원문");
+            tap("비교",false);
+            tap("红色   ·   빨강",false);
+            tap("黑色   ·   검정",false);
+            find("비교 항목 선택 · 2/4");
+            tap("닫기",false);
+            report.putString("colors", "COLOR_ROWS_OK");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Single");
