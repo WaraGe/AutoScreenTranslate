@@ -227,7 +227,13 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             if (currentPackage.contentEquals(pkg)) {
                 if (event.isPassword()) cancelScreen();
-                else if (!rows.isEmpty() || picker != null || waitingForModel != null) {
+                else if (event.getWindowId() == activeWindow && isTargetApp(currentPackage)
+                        && Prefs.enabled(this) && picker == null && !touchedResult
+                        && (event.getContentChangeTypes() == 0 ||
+                            (event.getContentChangeTypes() & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
+                            | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE)) != 0)) {
+                    request(false, Prefs.scrollDelay(this));
+                } else if (!rows.isEmpty() || picker != null || waitingForModel != null) {
                     if (!passwordCheckPending) {
                         passwordCheckPending = true;
                         handler.postDelayed(passwordCheck, 150);

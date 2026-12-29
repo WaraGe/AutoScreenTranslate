@@ -12,6 +12,7 @@ cat > AndroidManifest.xml <<'EOF'
   <instrumentation android:name=".Probe" android:targetPackage="test.ast.fixture" />
   <application android:theme="@android:style/Theme.Material.Light.NoActionBar">
     <activity android:name=".Single" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
+    <activity android:name=".Changing" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
     <activity android:name=".Dynamic" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
     <activity android:name=".Sensitive" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
     <activity android:name=".Shop" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
@@ -75,6 +76,27 @@ public class Shop extends android.app.Activity {
     }
 }
 EOF
+cat > Changing.java <<'EOF'
+package test.ast.fixture;
+public final class Changing extends android.app.Activity {
+    protected void onCreate(android.os.Bundle state) {
+        super.onCreate(state);
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(1);
+        box.setPadding(24, 200, 24, 0);
+        android.widget.Button button = new android.widget.Button(this);
+        button.setText("Change option");
+        box.addView(button);
+        android.widget.TextView t = new android.widget.TextView(this);
+        t.setGravity(17); t.setTextSize(60); t.setTextColor(0xff111111);
+        t.setBackgroundColor(0xffffffff);
+        t.setText("红");
+        box.addView(t, new android.widget.LinearLayout.LayoutParams(-1, 500));
+        button.setOnClickListener(v -> t.setText("黑"));
+        setContentView(box);
+    }
+}
+EOF
 cat > Single.java <<'EOF'
 package test.ast.fixture;
 public final class Single extends android.app.Activity {
@@ -98,8 +120,8 @@ cat > Sensitive.java <<'EOF'
 package test.ast.fixture;
 public final class Sensitive extends Shop {}
 EOF
-javac --release 8 -cp "$jar" Shop.java Sensitive.java Dynamic.java Single.java Probe.java
-"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Sensitive.class Dynamic.class Single.class Probe*.class
+javac --release 8 -cp "$jar" Shop.java Sensitive.java Dynamic.java Single.java Changing.java Probe.java
+"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Sensitive.class Dynamic.class Single.class Changing.class Probe*.class
 "$tools/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o shop.apk
 zip -q shop.apk classes.dex
 keytool -genkeypair -keystore fixture.p12 -storepass android -keypass android -alias fixture -keyalg RSA -validity 1 -dname CN=Test

@@ -189,6 +189,20 @@ public class Probe extends Instrumentation {
                 shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
                 find("AutoScreenTranslate");
             }
+            shell("am start -W -n test.ast.fixture/.Changing");
+            find("CHANGE OPTION");
+            tap("译→한 OFF",false);
+            find("원문");
+            tap("CHANGE OPTION",false);
+            SystemClock.sleep(2000);
+            find("비교");
+            tap("비교",false);
+            find("黑   ·   검정");
+            tap("닫기",false);
+            android.util.Log.i("ShopProbe", "Content change automatically translated");
+            tap("译→한 ON",false);
+            shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+            find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Single");
             find("=红");
             SystemClock.sleep(2000);
