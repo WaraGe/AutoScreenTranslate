@@ -601,7 +601,10 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         int cur = Prefs.of(this).getInt(key, key.equals(Prefs.KEY_SCROLL_DELAY)
                 ? 600 : key.equals(Prefs.KEY_LABEL_ALPHA) ? 92 : key.startsWith("edge") ? 0 : 100);
+        cur = Math.max(min, Math.min(max, cur));
         TextView tv = body(label + ": " + cur + unit);
+        // The slider exposes the name and value together in one focus stop.
+        tv.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         box.addView(tv);
         SeekBar bar = new SeekBar(this);
         bar.setMinimumHeight(dp(48));
@@ -609,11 +612,15 @@ public class MainActivity extends Activity {
                 ThemeUtil.isDark(this) ? 0xffadcaff : 0xff435c92);
         bar.setProgressTintList(tint);
         bar.setThumbTintList(tint);
-        bar.setMax(max - min);
-        bar.setProgress(Math.max(0, Math.min(max - min, cur - min)));
+        String spokenUnit = "ms".equals(unit) ? "밀리초" : unit;
+        bar.setContentDescription(label);
+        bar.setMax(max);
+        bar.setMin(min);
+        bar.setProgress(cur);
+        bar.setStateDescription(cur + spokenUnit);
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int prog, boolean user) {
-                int val = min + prog;
+            @Override public void onProgressChanged(SeekBar b, int val, boolean user) {
+                b.setStateDescription(val + spokenUnit);
                 tv.setText(label + ": " + val + unit);
                 Prefs.of(MainActivity.this).edit().putInt(key, val).apply();
             }

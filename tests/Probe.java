@@ -14,6 +14,8 @@ public class Probe extends Instrumentation {
     private AccessibilityNodeInfo lookup(AccessibilityNodeInfo n, String label) {
         if (n == null) return null;
         if ("<password-field>".equals(label) && n.isPassword() && n.isVisibleToUser()) return n;
+        if ("<scale>".equals(label) && n.isVisibleToUser() && n.getRangeInfo() != null
+                && n.getRangeInfo().getMax() - n.getRangeInfo().getMin() == 90) return n;
         if ("<rate>".equals(label) && n.isEditable() && n.isVisibleToUser()) return n;
         if (n.getText()!=null) {
             String s=n.getText().toString();
@@ -66,6 +68,24 @@ public class Probe extends Instrumentation {
         try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(cmd))){
             while(in.read()!=-1) {}
         }
+    }
+    void checkScale(int expected) {
+        AccessibilityNodeInfo bar = find("<scale>");
+        AccessibilityNodeInfo.RangeInfo range = bar.getRangeInfo();
+        if (range.getMin() != 70 || range.getMax() != 160 || range.getCurrent() != expected
+                || !"라벨 글자 크기".equals(String.valueOf(bar.getContentDescription()))
+                || !(expected + "%").equals(String.valueOf(bar.getStateDescription())))
+            throw new AssertionError("Unexpected accessible scale: " + bar);
+    }
+    void setScale(int value) {
+        AccessibilityNodeInfo bar = find("<scale>");
+        // Older releases expose 0..90 while storing absolute percentages.
+        float progress = bar.getRangeInfo().getMin() + value - 70;
+        Bundle args = new Bundle();
+        args.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, progress);
+        if (!bar.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(), args))
+            throw new AssertionError("Could not set label scale");
+        SystemClock.sleep(500);
     }
     public void onStart() {
         Bundle report=new Bundle();
@@ -156,6 +176,18 @@ public class Probe extends Instrumentation {
                 }
                 if (!find("모든 앱에서 동작").isChecked())
                     throw new AssertionError("All-apps preference not preserved");
+                tap("=설정", false);
+                if ("seed".equals(upgradeMode)) {
+                    tap("=다크", false);
+                    setScale(115);
+                    AccessibilityNodeInfo.RangeInfo saved = find("<scale>").getRangeInfo();
+                    if (saved.getCurrent() - saved.getMin() != 45)
+                        throw new AssertionError("Failed to seed scale");
+                } else {
+                    checkScale(115);
+                }
+                if (!find("=다크").isChecked()) throw new AssertionError("Dark theme not retained");
+                tap("=번역", false);
                 report.putString("result", "UPGRADE_SETTINGS_OK");
                 finish(Activity.RESULT_OK, report);
                 return;
@@ -204,6 +236,16 @@ public class Probe extends Instrumentation {
             find("앱 설정");
             SystemClock.sleep(450);
             shell("screencap -p /sdcard/settings.png");
+            setScale(125);
+            checkScale(125);
+            tap("=라이트", false);
+            if (!find("=라이트").isChecked()) throw new AssertionError("Light theme not applied");
+            checkScale(125);
+            setScale(100);
+            tap("=시스템 자동", false);
+            checkScale(100);
+            if (!find("=시스템 자동").isChecked()) throw new AssertionError("System theme not applied");
+            report.putString("slider", "SLIDER_THEME_OK");
             tap("=쇼핑",false);
             find("쇼핑 도구");
             SystemClock.sleep(450);
