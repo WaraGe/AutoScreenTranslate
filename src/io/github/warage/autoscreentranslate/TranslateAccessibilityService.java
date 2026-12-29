@@ -305,8 +305,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
         } finally { root.recycle(); }
     }
 
-    private boolean hasPassword(AccessibilityNodeInfo node, int depth) {
-        if (node == null || depth > 24) return false;
+    private static boolean hasPassword(AccessibilityNodeInfo node, int depth) {
+        if (node == null) return false;
+        // An unexamined subtree cannot be assumed free of sensitive fields.
+        if (depth > 64) return true;
         if (node.isPassword()) return true;
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
