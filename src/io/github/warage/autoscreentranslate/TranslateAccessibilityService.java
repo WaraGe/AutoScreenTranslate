@@ -657,6 +657,29 @@ public class TranslateAccessibilityService extends AccessibilityService {
         catch (RuntimeException e) { closePicker(); }
     }
 
+    private void keepDockVisible() {
+        if (dock == null || floatingButton == null || wm == null || !dock.isAttachedToWindow()) return;
+        android.view.ViewGroup.LayoutParams params = dock.getLayoutParams();
+        if (!(params instanceof WindowManager.LayoutParams)) return;
+        WindowManager.LayoutParams lp = (WindowManager.LayoutParams) params;
+        Rect bounds = wm.getCurrentWindowMetrics().getBounds();
+        int x = DockPosition.clamp(lp.x, bounds.width(), dock.getWidth());
+        int y = DockPosition.clamp(lp.y, bounds.height(), dock.getHeight());
+        if (x != lp.x || y != lp.y) {
+            lp.x = x;
+            lp.y = y;
+            try {
+                wm.updateViewLayout(dock, lp);
+                Prefs.of(this).edit().putInt(Prefs.KEY_BTN_X, x).putInt(Prefs.KEY_BTN_Y, y).apply();
+            } catch (RuntimeException ignored) {}
+        }
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if (dock != null) dock.post(this::keepDockVisible);
+    }
+
     private void showFloatingButton() {
         if (floatingButton != null || !Settings.canDrawOverlays(this)) return;
         dock = new android.widget.LinearLayout(this);
@@ -732,8 +755,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     if (Math.abs(dx) + Math.abs(dy) > 24) moved[0] = true;
                     if (moved[0]) v.removeCallbacks(hold);
                     if (moved[0] && !held[0] && !Prefs.buttonLock(this)) {
-                        lp.x = Math.max(0, drag[2] + dx);
-                        lp.y = Math.max(0, drag[3] + dy);
+                        Rect screen = wm.getCurrentWindowMetrics().getBounds();
+                        lp.x = DockPosition.clamp(drag[2] + dx, screen.width(), dock.getWidth());
+                        lp.y = DockPosition.clamp(drag[3] + dy, screen.height(), dock.getHeight());
                         try { wm.updateViewLayout(dock, lp); }
                         catch (Exception ignored) { }
                     }
@@ -755,6 +779,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 default:
                     return false;
             }
+        });
+        dock.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,oright,ob) -> {
+            if (r-l != oright-ol || b-t != ob-ot) v.post(this::keepDockVisible);
         });
         dock.setVisibility(foregroundMenus > 0 ? View.GONE : View.VISIBLE);
         try { wm.addView(dock, lp); }
