@@ -285,13 +285,25 @@ public class Probe extends Instrumentation {
             find("CHANGE OPTION");
             tap("译→한 OFF",false);
             find("원문");
+            // Returning from original view must resume automatic updates.
+            tap("원문",false);
+            tap("=번역",false);
+            find("원문");
             tap("CHANGE OPTION",false);
+            find("=黑");
             SystemClock.sleep(2000);
             find("비교");
             tap("비교",false);
             find("黑   ·   검정");
             tap("닫기",false);
-            android.util.Log.i("ShopProbe", "Content change automatically translated");
+            // Closing comparison must also release its pause, without scrolling.
+            tap("CHANGE OPTION",false);
+            find("=红");
+            SystemClock.sleep(2000);
+            tap("비교",false);
+            find("红   ·   빨강");
+            tap("닫기",false);
+            android.util.Log.i("ShopProbe", "Auto OCR resumed after original and comparison");
             tap("译→한 ON",false);
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");

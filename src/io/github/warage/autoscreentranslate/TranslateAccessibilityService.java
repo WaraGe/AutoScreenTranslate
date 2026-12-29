@@ -72,7 +72,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private boolean downloading;
     private CaptureQueue.Request waitingForModel;
     private int activeWindow = -1;
-    private boolean touchedResult;
+    private boolean showingOriginal;
     private String currentPackage = "";
 
     private WindowManager wm;
@@ -140,7 +140,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     retryAfter = modelReady ? 0 : android.os.SystemClock.elapsedRealtime() + 30000L;
                     CaptureQueue.Request pending = waitingForModel;
                     waitingForModel = null;
-                    if (ModelRefresh.shouldRefresh(modelReady, touchedResult, picker != null,
+                    if (ModelRefresh.shouldRefresh(modelReady, showingOriginal, picker != null,
                             queue.current(pending, currentPackage, Prefs.enabled(this)))) {
                         request(pending.manual, 400);
                     }
@@ -170,7 +170,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private void cancelScreen() {
         handler.removeCallbacks(passwordCheck);
         passwordCheckPending = false;
-        touchedResult = false;
+        showingOriginal = false;
         queue.invalidate();
         waitingForModel = null;
         if (scheduled != null) handler.removeCallbacks(scheduled);
@@ -256,7 +256,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 }
                 if (event.isPassword()) cancelScreen();
                 else if (event.getWindowId() == activeWindow && isTargetApp(currentPackage)
-                        && Prefs.enabled(this) && picker == null && !touchedResult
+                        && Prefs.enabled(this) && picker == null && !showingOriginal
                         && (event.getContentChangeTypes() == 0 ||
                             (event.getContentChangeTypes() & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
                             | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE)) != 0)) {
@@ -266,11 +266,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
             return;
         }
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
-            if (currentPackage.contentEquals(pkg) && isTargetApp(currentPackage)
-                    && Prefs.enabled(this) && picker == null && !touchedResult) {
-                if (event.isPassword()) cancelScreen();
-                else request(false, Prefs.scrollDelay(this) + 350);
-            }
+            if (!currentPackage.contentEquals(pkg)) return;
+            if (event.isPassword()) cancelScreen();
+            else if (isTargetApp(currentPackage) && Prefs.enabled(this)
+                    && picker == null && !showingOriginal)
+                request(false, Prefs.scrollDelay(this) + 350);
             return;
         }
         // Non-focusable controls, toast messages and scroll events from the
@@ -731,12 +731,12 @@ public class TranslateAccessibilityService extends AccessibilityService {
         compare.setVisibility(View.GONE);
         original.setOnClickListener(v -> {
             if (labelsView == null) return;
-            touchedResult = true;
             boolean visible = labelsView.getVisibility() == View.VISIBLE;
+            showingOriginal = visible;
             labelsView.setVisibility(visible ? View.GONE : View.VISIBLE);
             original.setText(visible ? "번역" : "원문");
         });
-        compare.setOnClickListener(v -> { touchedResult = true; openPicker(); });
+        compare.setOnClickListener(v -> openPicker());
         floatingButton = new TextView(this);
         dock.addView(original);
         dock.addView(compare);
