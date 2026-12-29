@@ -229,8 +229,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 if (event.isPassword()) cancelScreen();
                 else if (event.getWindowId() == activeWindow && isTargetApp(currentPackage)
                         && Prefs.enabled(this) && picker == null && !touchedResult
-                        && (event.getContentChangeTypes() & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
-                            | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE)) != 0) {
+                        && (event.getContentChangeTypes() == 0 ||
+                            (event.getContentChangeTypes() & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
+                            | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE)) != 0)) {
                     request(false, Prefs.scrollDelay(this));
                 } else if (!rows.isEmpty() || picker != null || waitingForModel != null) {
                     if (!passwordCheckPending) {
