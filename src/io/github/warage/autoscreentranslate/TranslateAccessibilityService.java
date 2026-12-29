@@ -189,6 +189,26 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private int focusRevision;
 
+    // Reconcile the active root when the floating control is used: a window
+    // event may have arrived before Android updated the foreground root.
+    private void syncForegroundRoot() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return;
+        try {
+            CharSequence name = root.getPackageName();
+            if (name == null) return;
+            String target = name.toString();
+            if (!isTargetApp(target)) return;
+            if (!target.equals(currentPackage)) {
+                optionA = optionB = "";
+                cache.evictAll();
+            }
+            currentPackage = target;
+            activeWindow = root.getWindowId();
+            focusRevision++;
+        } finally { root.recycle(); }
+    }
+
     // A foreground event can arrive before Android updates the active root.
     // Only accept the delayed event if the actual root matches it.
     private void confirmFocus(String target, int revision) {
@@ -727,7 +747,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
         floatingButton.setOnClickListener(v -> {
             boolean now = !Prefs.enabled(this);
             Prefs.of(this).edit().putBoolean(Prefs.KEY_ENABLED, now).apply();
-            if (now) request(false, 400);
+            if (now) {
+                syncForegroundRoot();
+                request(false, 400);
+            }
             updateFloatingButton();
             Toast.makeText(this, now ? "자동 번역 켜짐" : "자동 번역 꺼짐",
                     Toast.LENGTH_SHORT).show();
