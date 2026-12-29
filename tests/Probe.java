@@ -117,9 +117,25 @@ public class Probe extends Instrumentation {
             ui.setServiceInfo(info);
             if (upgradeMode != null) {
                 shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                boolean dismissedLauncherAnr = false;
                 for (int attempt = 0; attempt < 36; attempt++) {
                     visible = new StringBuilder();
                     AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+                    // On cold API 35 boots the launcher ANR can cover the previous
+                    // release before settings are seeded. Never dismiss an app ANR.
+                    if (!dismissedLauncherAnr && root != null
+                            && "android".equals(String.valueOf(root.getPackageName()))
+                            && (lookup(root, "=Pixel Launcher isn't responding") != null
+                                || lookup(root, "=Quickstep isn't responding") != null)) {
+                        AccessibilityNodeInfo close = lookup(root, "=Close app");
+                        if (close != null && close.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                            dismissedLauncherAnr = true;
+                            System.out.println("Dismissed emulator launcher ANR during upgrade setup");
+                            SystemClock.sleep(1000);
+                            shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                            continue;
+                        }
+                    }
                     AccessibilityNodeInfo later = lookup(root, "나중에");
                     if (later != null) {
                         if (!later.performAction(AccessibilityNodeInfo.ACTION_CLICK))
@@ -302,8 +318,27 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(2000);
             tap("비교",false);
             find("红   ·   빨강");
+            // The product changes while the comparison window is still open.
+            // No button click or scroll should be needed after dismissal.
+            runOnMainSync(() -> Changing.option.get().setText("黑"));
+            SystemClock.sleep(1500);
+            find("红   ·   빨강");
             tap("닫기",false);
-            android.util.Log.i("ShopProbe", "Auto OCR resumed after original and comparison");
+            find("원문");
+            tap("비교",false);
+            find("黑   ·   검정");
+            tap("닫기",false);
+            // Changing a selection while reading the original must not unhide labels.
+            tap("원문",false);
+            tap("CHANGE OPTION",false);
+            find("=红");
+            SystemClock.sleep(1200);
+            tap("=번역",false);
+            find("원문");
+            tap("비교",false);
+            find("红   ·   빨강");
+            tap("닫기",false);
+            android.util.Log.i("ShopProbe", "Deferred option changes translated after both pauses");
             tap("译→한 ON",false);
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
