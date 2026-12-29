@@ -16,7 +16,7 @@ cat > AndroidManifest.xml <<'EOF'
     <activity android:name=".Changing" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
     <activity android:name=".Dynamic" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
     <activity android:name=".Sensitive" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
-    <activity android:name=".Shop" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
+    <activity android:name=".Shop" android:configChanges="orientation|screenSize" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
   </application>
 </manifest>
 EOF

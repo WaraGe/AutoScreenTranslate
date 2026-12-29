@@ -294,14 +294,36 @@ public class Probe extends Instrumentation {
             find("원문"); find("译→한 OFF");
             Rect dockBefore = new Rect();
             find("译→한 OFF").getBoundsInScreen(dockBefore);
-            shell("input swipe " + dockBefore.centerX() + " " + dockBefore.centerY() + " 2 2 800");
-            ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
+            int minTarget = Math.round(48 * getContext().getResources().getDisplayMetrics().density);
+            for (String label : new String[]{"원문", "비교", "译→한 OFF"}) {
+                Rect target = new Rect();
+                find(label).getBoundsInScreen(target);
+                if (target.width() < minTarget || target.height() < minTarget)
+                    throw new AssertionError("Small dock target: " + label + " " + target);
+            }
+            // Drag far enough that the long axis must be clamped after rotation,
+            // keeping the gesture away from the system corners.
+            shell("input swipe " + dockBefore.centerX() + " " + dockBefore.centerY() + " "
+                    + bounds.width()/10 + " " + bounds.height()/10 + " 800");
+            SystemClock.sleep(600);
+            Rect dragged = new Rect();
+            find("译→한 OFF").getBoundsInScreen(dragged);
+            if (dragged.centerX() >= bounds.width()/2 || dragged.centerY() >= bounds.height()/2)
+                throw new AssertionError("Dock did not move: " + dragged);
+            ui.setRotation(tablet ? UiAutomation.ROTATION_FREEZE_0 : UiAutomation.ROTATION_FREEZE_90);
             SystemClock.sleep(2000);
             Rect dockAfter = new Rect();
             find("译→한 OFF").getBoundsInScreen(dockAfter);
             android.graphics.Point size = new android.graphics.Point();
             ((android.view.WindowManager)getContext().getSystemService(android.content.Context.WINDOW_SERVICE))
                     .getDefaultDisplay().getRealSize(size);
+            if ((size.x < size.y) != tablet) throw new AssertionError("Rotation did not occur: " + size);
+            find("购物车");
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo window : ui.getWindows()) {
+                if (lookup(window.getRoot(), "원문") != null || lookup(window.getRoot(), "비교") != null)
+                    throw new AssertionError("Stale manual translation after rotation");
+            }
             if (dockAfter.left < 0 || dockAfter.top < 0 || dockAfter.right > size.x || dockAfter.bottom > size.y)
                 throw new AssertionError("Floating button off screen after rotation: "+dockAfter+" size "+size);
             ui.setRotation(tablet ? UiAutomation.ROTATION_FREEZE_90 : UiAutomation.ROTATION_FREEZE_0);
@@ -314,6 +336,7 @@ public class Probe extends Instrumentation {
             shell("input swipe " + restore.centerX() + " " + restore.centerY() + " "
                     + (restoredSize.x - 80) + " " + (restoredSize.y - 200) + " 800");
             SystemClock.sleep(700);
+            report.putString("rotation", "DOCK_ROTATION_OK");
             android.util.Log.i("ShopProbe", "Floating button visible after drag and rotation");
             // A gesture near the system edge can open the emulator's notification shade.
             visible = new StringBuilder();
