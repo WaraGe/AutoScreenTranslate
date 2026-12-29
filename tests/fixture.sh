@@ -93,7 +93,7 @@ public final class Changing extends android.app.Activity {
         t.setBackgroundColor(0xffffffff);
         t.setText("红");
         box.addView(t, new android.widget.LinearLayout.LayoutParams(-1, 500));
-        button.setOnClickListener(v -> t.setText("黑"));
+        button.setOnClickListener(v -> t.setText("红".contentEquals(t.getText()) ? "黑" : "红"));
         setContentView(box);
     }
 }
