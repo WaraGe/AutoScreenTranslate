@@ -242,6 +242,12 @@ public class Probe extends Instrumentation {
                     + (restoredSize.x - 80) + " " + (restoredSize.y - 200) + " 800");
             SystemClock.sleep(700);
             android.util.Log.i("ShopProbe", "Floating button visible after drag and rotation");
+            // A gesture near the system edge can open the emulator's notification shade.
+            visible = new StringBuilder();
+            if (lookup(ui.getRootInActiveWindow(), "Display brightness") != null) {
+                ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+                SystemClock.sleep(700);
+            }
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
             if (tablet) {
