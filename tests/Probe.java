@@ -117,6 +117,19 @@ public class Probe extends Instrumentation {
             ui.setServiceInfo(info);
             if (upgradeMode != null) {
                 shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                for (int attempt = 0; attempt < 36; attempt++) {
+                    visible = new StringBuilder();
+                    AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+                    AccessibilityNodeInfo later = lookup(root, "나중에");
+                    if (later != null) {
+                        if (!later.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                            throw new AssertionError("Could not dismiss update prompt");
+                        SystemClock.sleep(1000);
+                        break;
+                    }
+                    if (lookup(root, "화면 번역") != null) break;
+                    SystemClock.sleep(500);
+                }
                 find("화면 번역");
                 AccessibilityNodeInfo allApps = find("모든 앱에서 동작");
                 if ("seed".equals(upgradeMode)) {
