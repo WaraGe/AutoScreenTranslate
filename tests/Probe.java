@@ -144,6 +144,21 @@ public class Probe extends Instrumentation {
                 finish(Activity.RESULT_OK, report);
                 return;
             }
+            Class<?> serviceClass = targetContext.getClassLoader().loadClass(
+                    "io.github.warage.autoscreentranslate.TranslateAccessibilityService");
+            java.lang.reflect.Method sensitive = serviceClass.getDeclaredMethod("hasPassword",
+                    AccessibilityNodeInfo.class, int.class);
+            sensitive.setAccessible(true);
+            AccessibilityNodeInfo ordinary = AccessibilityNodeInfo.obtain();
+            if ((Boolean) sensitive.invoke(null, ordinary, 0))
+                throw new AssertionError("Ordinary node marked sensitive");
+            if (!(Boolean) sensitive.invoke(null, ordinary, 65))
+                throw new AssertionError("Unexamined deep subtree must be treated as sensitive");
+            ordinary.setPassword(true);
+            if (!(Boolean) sensitive.invoke(null, ordinary, 25))
+                throw new AssertionError("Deep password node not detected");
+            ordinary.recycle();
+            android.util.Log.i("ShopProbe", "Deep sensitive-node checks passed");
             if (tablet) {
                 ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
                 SystemClock.sleep(2000);
