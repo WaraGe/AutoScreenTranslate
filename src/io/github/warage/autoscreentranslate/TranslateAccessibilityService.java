@@ -73,6 +73,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private CaptureQueue.Request waitingForModel;
     private int activeWindow = -1;
     private boolean showingOriginal;
+    private boolean pendingAutoRefresh;
     private String currentPackage = "";
 
     private WindowManager wm;
@@ -140,9 +141,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     retryAfter = modelReady ? 0 : android.os.SystemClock.elapsedRealtime() + 30000L;
                     CaptureQueue.Request pending = waitingForModel;
                     waitingForModel = null;
-                    if (ModelRefresh.shouldRefresh(modelReady, showingOriginal, picker != null,
-                            queue.current(pending, currentPackage, Prefs.enabled(this)))) {
+                    boolean current = queue.current(pending, currentPackage, Prefs.enabled(this));
+                    if (ModelRefresh.shouldRefresh(modelReady, showingOriginal, picker != null, current)) {
                         request(pending.manual, 400);
+                    } else if (modelReady && current && !pending.manual) {
+                        pendingAutoRefresh = true;
                     }
                 });
     }
@@ -170,6 +173,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private void cancelScreen() {
         handler.removeCallbacks(passwordCheck);
         passwordCheckPending = false;
+        pendingAutoRefresh = false;
         showingOriginal = false;
         queue.invalidate();
         waitingForModel = null;
@@ -185,6 +189,19 @@ public class TranslateAccessibilityService extends AccessibilityService {
         CaptureQueue.Request r = queue.schedule(currentPackage, manual);
         scheduled = () -> begin(r);
         handler.postDelayed(scheduled, delay);
+    }
+
+    // Coalesce changes while the user inspects a result. Keep no screen text
+    // here and go through the normal target and password checks on resume.
+    private void autoRefresh(int delay) {
+        if (showingOriginal || picker != null) pendingAutoRefresh = true;
+        else request(false, delay);
+    }
+
+    private boolean resumeAutoRefresh() {
+        if (!pendingAutoRefresh || showingOriginal || picker != null) return false;
+        request(false, Prefs.scrollDelay(this));
+        return true;
     }
 
     private int focusRevision;
@@ -256,11 +273,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 }
                 if (event.isPassword()) cancelScreen();
                 else if (event.getWindowId() == activeWindow && isTargetApp(currentPackage)
-                        && Prefs.enabled(this) && picker == null && !showingOriginal
+                        && Prefs.enabled(this)
                         && (event.getContentChangeTypes() == 0 ||
                             (event.getContentChangeTypes() & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
                             | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE)) != 0)) {
-                    request(false, Prefs.scrollDelay(this));
+                    autoRefresh(Prefs.scrollDelay(this));
                 }
             }
             return;
@@ -268,9 +285,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             if (!currentPackage.contentEquals(pkg)) return;
             if (event.isPassword()) cancelScreen();
-            else if (isTargetApp(currentPackage) && Prefs.enabled(this)
-                    && picker == null && !showingOriginal)
-                request(false, Prefs.scrollDelay(this) + 350);
+            else if (isTargetApp(currentPackage) && Prefs.enabled(this))
+                autoRefresh(Prefs.scrollDelay(this) + 350);
             return;
         }
         // Non-focusable controls, toast messages and scroll events from the
@@ -617,6 +633,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (picker == null) return;
         try { wm.removeView(picker); } catch (RuntimeException ignored) {}
         picker = null;
+        resumeAutoRefresh();
     }
 
     private void openPicker() {
@@ -733,6 +750,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             if (labelsView == null) return;
             boolean visible = labelsView.getVisibility() == View.VISIBLE;
             showingOriginal = visible;
+            if (resumeAutoRefresh()) return;
             labelsView.setVisibility(visible ? View.GONE : View.VISIBLE);
             original.setText(visible ? "번역" : "원문");
         });

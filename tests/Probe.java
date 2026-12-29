@@ -302,8 +302,27 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(2000);
             tap("비교",false);
             find("红   ·   빨강");
+            // The product changes while the comparison window is still open.
+            // No button click or scroll should be needed after dismissal.
+            runOnMainSync(() -> Changing.option.get().setText("黑"));
+            SystemClock.sleep(1500);
+            find("红   ·   빨강");
             tap("닫기",false);
-            android.util.Log.i("ShopProbe", "Auto OCR resumed after original and comparison");
+            find("원문");
+            tap("비교",false);
+            find("黑   ·   검정");
+            tap("닫기",false);
+            // Changing a selection while reading the original must not unhide labels.
+            tap("원문",false);
+            tap("CHANGE OPTION",false);
+            find("=红");
+            SystemClock.sleep(1200);
+            tap("=번역",false);
+            find("원문");
+            tap("비교",false);
+            find("红   ·   빨강");
+            tap("닫기",false);
+            android.util.Log.i("ShopProbe", "Deferred option changes translated after both pauses");
             tap("译→한 ON",false);
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");

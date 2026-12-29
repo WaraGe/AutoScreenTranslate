@@ -80,6 +80,7 @@ EOF
 cat > Changing.java <<'EOF'
 package test.ast.fixture;
 public final class Changing extends android.app.Activity {
+    static java.lang.ref.WeakReference<android.widget.TextView> option;
     protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
         android.widget.LinearLayout box = new android.widget.LinearLayout(this);
@@ -92,6 +93,7 @@ public final class Changing extends android.app.Activity {
         t.setGravity(17); t.setTextSize(60); t.setTextColor(0xff111111);
         t.setBackgroundColor(0xffffffff);
         t.setText("红");
+        option = new java.lang.ref.WeakReference<>(t);
         box.addView(t, new android.widget.LinearLayout.LayoutParams(-1, 500));
         button.setOnClickListener(v -> t.setText("红".contentEquals(t.getText()) ? "黑" : "红"));
         setContentView(box);
