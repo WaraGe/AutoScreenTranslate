@@ -3,7 +3,12 @@ package io.github.warage.autoscreentranslate;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityService.ScreenshotResult;
+import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.PowerManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
@@ -85,8 +90,46 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private final android.app.AppOpsManager.OnOpChangedListener overlayChanged =
             (op, pkg) -> handler.post(this::syncOverlayPermission);
 
+    private boolean screenPaused;
+    private boolean watchingScreen;
+    private final BroadcastReceiver screenChanges = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!connected) return;
+            // Even a fast sleep/wake cycle must invalidate the old frame.
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) pauseScreen();
+            else syncScreenState();
+        }
+    };
+
+    private boolean displayAvailable() {
+        PowerManager power = getSystemService(PowerManager.class);
+        KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+        return power != null && power.isInteractive() && keyguard != null && !keyguard.isKeyguardLocked();
+    }
+
+    private void pauseScreen() {
+        if (screenPaused) return;
+        screenPaused = true;
+        focusRevision++;
+        activeWindow = -1;
+        currentPackage = "";
+        optionA = optionB = "";
+        cancelScreen();
+        cache.evictAll();
+        removeDock();
+    }
+
+    private void syncScreenState() {
+        if (!displayAvailable()) {
+            pauseScreen();
+        } else if (screenPaused) {
+            screenPaused = false;
+            syncOverlayPermission();
+        }
+    }
+
     private void syncOverlayPermission() {
-        if (!connected) return;
+        if (!connected || screenPaused) return;
         if (Settings.canDrawOverlays(this)) {
             showFloatingButton();
         } else {
@@ -125,7 +168,18 @@ public class TranslateAccessibilityService extends AccessibilityService {
             overlayOps.startWatchingMode(android.app.AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
                     getPackageName(), overlayChanged);
         }
-        syncOverlayPermission();
+        if (!watchingScreen) {
+            IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_USER_PRESENT);
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                registerReceiver(screenChanges, filter, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(screenChanges, filter);
+            watchingScreen = true;
+        }
+        screenPaused = false;
+        if (displayAvailable()) syncOverlayPermission();
+        else pauseScreen();
     }
 
     private long retryAfter;
@@ -185,7 +239,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private void request(boolean manual, int delay) {
         cancelScreen();
-        if (!connected || (!manual && !Prefs.enabled(this)) || !isTargetApp(currentPackage)) return;
+        if (!connected || screenPaused || (!manual && !Prefs.enabled(this)) || !isTargetApp(currentPackage)) return;
         if (manual) retryAfter = 0;
         CaptureQueue.Request r = queue.schedule(currentPackage, manual);
         scheduled = () -> begin(r);
@@ -231,7 +285,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     // A foreground event can arrive before Android updates the active root.
     // Only accept the delayed event if the actual root matches it.
     private void confirmFocus(String target, int revision) {
-        if (!connected || revision != focusRevision || target.equals(currentPackage)) return;
+        if (!connected || screenPaused || revision != focusRevision || target.equals(currentPackage)) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         try {
@@ -261,6 +315,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
         CharSequence pkg = event.getPackageName();
         if (pkg == null) return;
         int type = event.getEventType();
+        if (!connected) return;
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) syncScreenState();
+        if (screenPaused) return;
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && floatingButton == null)
             syncOverlayPermission();
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
@@ -340,7 +397,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private boolean safeScreen(CaptureQueue.Request r) {
-        if (!connected || !queue.current(r, currentPackage, Prefs.enabled(this))
+        if (!connected || screenPaused || !displayAvailable()
+                || !queue.current(r, currentPackage, Prefs.enabled(this))
                 || !isTargetApp(r.pkg) || !Settings.canDrawOverlays(this)) return false;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return false;
@@ -438,7 +496,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private void recognize(CaptureQueue.Request r, Bitmap input, float invScale, int height, int left, int top, boolean crop) {
-        if (!queue.current(r, currentPackage, Prefs.enabled(this))) {
+        if (!connected || screenPaused || !displayAvailable()
+                || !queue.current(r, currentPackage, Prefs.enabled(this))) {
             input.recycle();
             finish(r);
             return;
@@ -996,6 +1055,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         connected = false;
+        if (watchingScreen) {
+            unregisterReceiver(screenChanges);
+            watchingScreen = false;
+        }
         handler.removeCallbacks(passwordCheck);
         if (active.get() == this) active.clear();
         if (overlayOps != null) overlayOps.stopWatchingMode(overlayChanged);
