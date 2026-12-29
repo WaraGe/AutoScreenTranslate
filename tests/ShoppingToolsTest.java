@@ -11,7 +11,7 @@ public class ShoppingToolsTest {
         assert " (1,000g)".equals(ShoppingTools.unitSuffix("1,000克"));
         assert " (1,000g)".equals(ShoppingTools.unitSuffix("２斤"));
         assert " (250g)".equals(ShoppingTools.unitSuffix("0.5斤"));
-        for (String invalid : new String[]{"1,2斤", "1,,000克", "1.2.3升", "12,34斤"})
+        for (String invalid : new String[]{"1,2斤", "1,,000克", "1.2.3升", "12,34斤", "1,2-3斤", "12,34 - 1,000克"})
             assert "".equals(ShoppingTools.unitSuffix(invalid)) : invalid;
         assert "≈56,810원".equals(ShoppingTools.priceLabel("¥ 299.00",190));
         assert "≈2,280,000원".equals(ShoppingTools.priceLabel("1.2万元",190));

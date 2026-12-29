@@ -193,11 +193,20 @@ final class ShoppingTools {
      * "长30厘米" -> " (30cm)". Shares the price-conversion toggle.
      */
     static String unitSuffix(String src) {
-        Matcher m = UNIT.matcher(normalize(src));
+        String text = normalize(src);
+        Matcher m = UNIT.matcher(text);
         StringBuilder out = new StringBuilder();
         int count = 0;
         java.util.Set<String> seen = new java.util.HashSet<>();
         while (m.find() && count < 4) {
+            // Do not mistake the end of a malformed range for a single quantity.
+            int before = m.start() - 1;
+            while (before >= 0 && Character.isWhitespace(text.charAt(before))) before--;
+            if (before >= 0 && "-~～".indexOf(text.charAt(before)) >= 0) {
+                before--;
+                while (before >= 0 && Character.isWhitespace(text.charAt(before))) before--;
+                if (before >= 0 && "0123456789.,".indexOf(text.charAt(before)) >= 0) continue;
+            }
             String unit = m.group(3);
             double lo = parseNum(m.group(1));
             String conv = convert(lo, unit);
