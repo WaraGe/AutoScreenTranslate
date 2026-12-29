@@ -117,9 +117,25 @@ public class Probe extends Instrumentation {
             ui.setServiceInfo(info);
             if (upgradeMode != null) {
                 shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                boolean dismissedLauncherAnr = false;
                 for (int attempt = 0; attempt < 36; attempt++) {
                     visible = new StringBuilder();
                     AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+                    // On cold API 35 boots the launcher ANR can cover the previous
+                    // release before settings are seeded. Never dismiss an app ANR.
+                    if (!dismissedLauncherAnr && root != null
+                            && "android".equals(String.valueOf(root.getPackageName()))
+                            && (lookup(root, "=Pixel Launcher isn't responding") != null
+                                || lookup(root, "=Quickstep isn't responding") != null)) {
+                        AccessibilityNodeInfo close = lookup(root, "=Close app");
+                        if (close != null && close.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                            dismissedLauncherAnr = true;
+                            System.out.println("Dismissed emulator launcher ANR during upgrade setup");
+                            SystemClock.sleep(1000);
+                            shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                            continue;
+                        }
+                    }
                     AccessibilityNodeInfo later = lookup(root, "나중에");
                     if (later != null) {
                         if (!later.performAction(AccessibilityNodeInfo.ACTION_CLICK))
