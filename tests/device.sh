@@ -32,7 +32,7 @@ adb shell am force-stop "$pkg"
 launch
 adb install --no-incremental -r AutoScreenTranslate-*.apk
 launch
-bash tests/fixture.sh
+if [[ "${AST_FIXTURE_READY:-0}" != 1 ]]; then bash tests/fixture.sh; fi
 if [[ "${AST_TABLET:-0}" != 1 ]]; then
   adb shell wm size 1080x2400
   adb shell wm density 360
