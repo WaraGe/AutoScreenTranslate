@@ -347,24 +347,36 @@ public class TranslateAccessibilityService extends AccessibilityService {
                             try { copy = hw.copy(Bitmap.Config.ARGB_8888, false); }
                             finally { hw.recycle(); }
                         }
-                    } catch (RuntimeException ignored) { }
+                    } catch (RuntimeException | OutOfMemoryError ignored) { }
                     if (copy == null) {
                         handler.post(() -> retryCapture(r));
                         return;
                     }
                     Bitmap shot = copy;
-                    int height = shot.getHeight(), width = shot.getWidth();
-                    int top = ShopSettings.inset(height, edges[0]);
-                    int left = ShopSettings.inset(width, edges[2]);
-                    int w = width - left - ShopSettings.inset(width, edges[3]);
-                    int h = height - top - ShopSettings.inset(height, edges[1]);
-                    Bitmap region = Bitmap.createBitmap(shot, left, top, w, h);
-                    if (region != shot) shot.recycle();
-                    float scale = Math.min(1f, (float) OCR_MAX_WIDTH / w);
-                    Bitmap input = scale < 1f ? Bitmap.createScaledBitmap(region,
-                            Math.round(w * scale), Math.max(1, Math.round(h * scale)), true) : region;
-                    if (input != region) region.recycle();
-                    handler.post(() -> recognize(r, input, 1f / scale, height, left, top, crop));
+                    Bitmap region = null;
+                    Bitmap input = null;
+                    try {
+                        int height = shot.getHeight(), width = shot.getWidth();
+                        int top = ShopSettings.inset(height, edges[0]);
+                        int left = ShopSettings.inset(width, edges[2]);
+                        int w = width - left - ShopSettings.inset(width, edges[3]);
+                        int h = height - top - ShopSettings.inset(height, edges[1]);
+                        region = Bitmap.createBitmap(shot, left, top, w, h);
+                        if (region != shot) shot.recycle();
+                        float scale = Math.min(1f, (float) OCR_MAX_WIDTH / w);
+                        input = scale < 1f ? Bitmap.createScaledBitmap(region,
+                                Math.round(w * scale), Math.max(1, Math.round(h * scale)), true) : region;
+                        if (input != region) region.recycle();
+                        Bitmap ready = input;
+                        if (!handler.post(() -> recognize(r, ready, 1f / scale, height, left, top, crop))) {
+                            ready.recycle();
+                        }
+                    } catch (RuntimeException | OutOfMemoryError ignored) {
+                        if (input != null && !input.isRecycled()) input.recycle();
+                        if (region != null && !region.isRecycled()) region.recycle();
+                        if (!shot.isRecycled()) shot.recycle();
+                        handler.post(() -> retryCapture(r));
+                    }
                 }
 
                 @Override public void onFailure(int errorCode) {
