@@ -72,6 +72,28 @@ public class Probe extends Instrumentation {
             android.content.Context targetContext = getContext().createPackageContext(
                     "io.github.warage.autoscreentranslate",
                     android.content.Context.CONTEXT_INCLUDE_CODE | android.content.Context.CONTEXT_IGNORE_SECURITY);
+            Class<?> bitmapClass = targetContext.getClassLoader().loadClass(
+                    "io.github.warage.autoscreentranslate.CaptureBitmap");
+            java.lang.reflect.Method prepare = bitmapClass.getDeclaredMethod("prepare",
+                    android.graphics.Bitmap.class, int[].class, int.class);
+            prepare.setAccessible(true);
+            android.graphics.Bitmap invalid = android.graphics.Bitmap.createBitmap(20, 20, android.graphics.Bitmap.Config.ARGB_8888);
+            try {
+                prepare.invoke(null, invalid, new int[0], 1200);
+                throw new AssertionError("Invalid crop should fail");
+            } catch (java.lang.reflect.InvocationTargetException expected) {
+                if (!(expected.getCause() instanceof RuntimeException)) throw expected;
+            }
+            if (!invalid.isRecycled()) throw new AssertionError("Failed capture leaked bitmap");
+            android.graphics.Bitmap wide = android.graphics.Bitmap.createBitmap(100, 40, android.graphics.Bitmap.Config.ARGB_8888);
+            Object frame = prepare.invoke(null, wide, new int[]{0, 0, 0, 0}, 50);
+            java.lang.reflect.Field inputField = frame.getClass().getDeclaredField("input");
+            inputField.setAccessible(true);
+            android.graphics.Bitmap prepared = (android.graphics.Bitmap) inputField.get(frame);
+            if (prepared.getWidth() != 50 || !wide.isRecycled())
+                throw new AssertionError("Scaled capture ownership incorrect");
+            prepared.recycle();
+            android.util.Log.i("ShopProbe", "Capture bitmap failure and cleanup checked");
             Class<?> layoutClass = targetContext.getClassLoader().loadClass(
                     "io.github.warage.autoscreentranslate.LabelTextLayout");
             java.lang.reflect.Method buildLayout = layoutClass.getMethod("build",
