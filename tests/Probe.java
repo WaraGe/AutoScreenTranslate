@@ -189,9 +189,9 @@ public class Probe extends Instrumentation {
                 shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
                 find("AutoScreenTranslate");
             }
-            tap("译→한 OFF",false);
             shell("am start -W -n test.ast.fixture/.Changing");
             find("CHANGE OPTION");
+            tap("译→한 OFF",false);
             find("원문");
             tap("CHANGE OPTION",false);
             SystemClock.sleep(2000);
