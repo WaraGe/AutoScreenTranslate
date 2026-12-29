@@ -769,6 +769,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private void showFloatingButton() {
         if (floatingButton != null || !Settings.canDrawOverlays(this)) return;
         dock = new android.widget.LinearLayout(this);
+        // Different text baselines can offset a child outside the overlay.
+        dock.setBaselineAligned(false);
+        dock.setGravity(Gravity.CENTER_VERTICAL);
         original = chip("원문");
         compare = chip("비교");
         original.setVisibility(View.GONE);
