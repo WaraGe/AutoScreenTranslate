@@ -305,15 +305,25 @@ public class Probe extends Instrumentation {
             // keeping the gesture away from the system corners.
             shell("input swipe " + dockBefore.centerX() + " " + dockBefore.centerY() + " "
                     + bounds.width()/10 + " " + bounds.height()/10 + " 800");
-            SystemClock.sleep(600);
-            Rect dragged = new Rect();
-            find("译→한 OFF").getBoundsInScreen(dragged);
-            if (dragged.centerX() >= bounds.width()/2 || dragged.centerY() >= bounds.height()/2)
+            // Android 11 can cache the pre-drag node even after WindowManager
+            // has moved the overlay. Require fresh coordinates before rotating.
+            Rect dragged = new Rect(dockBefore);
+            for (int attempt = 0; attempt < 16; attempt++) {
+                SystemClock.sleep(250);
+                AccessibilityNodeInfo moved = find("译→한 OFF");
+                if (!moved.refresh()) continue;
+                moved.getBoundsInScreen(dragged);
+                if (!dragged.isEmpty() && dragged.centerX() < bounds.width()/2
+                        && dragged.centerY() < bounds.height()/2) break;
+            }
+            if (dragged.isEmpty() || dragged.centerX() >= bounds.width()/2 || dragged.centerY() >= bounds.height()/2)
                 throw new AssertionError("Dock did not move: " + dragged);
             ui.setRotation(tablet ? UiAutomation.ROTATION_FREEZE_0 : UiAutomation.ROTATION_FREEZE_90);
             SystemClock.sleep(2000);
             Rect dockAfter = new Rect();
-            find("译→한 OFF").getBoundsInScreen(dockAfter);
+            AccessibilityNodeInfo rotatedButton = find("译→한 OFF");
+            if (!rotatedButton.refresh()) throw new AssertionError("Dock not attached after rotation");
+            rotatedButton.getBoundsInScreen(dockAfter);
             android.graphics.Point size = new android.graphics.Point();
             ((android.view.WindowManager)getContext().getSystemService(android.content.Context.WINDOW_SERVICE))
                     .getDefaultDisplay().getRealSize(size);
@@ -324,12 +334,14 @@ public class Probe extends Instrumentation {
                 if (lookup(window.getRoot(), "원문") != null || lookup(window.getRoot(), "비교") != null)
                     throw new AssertionError("Stale manual translation after rotation");
             }
-            if (dockAfter.left < 0 || dockAfter.top < 0 || dockAfter.right > size.x || dockAfter.bottom > size.y)
+            if (dockAfter.isEmpty() || dockAfter.left < 0 || dockAfter.top < 0 || dockAfter.right > size.x || dockAfter.bottom > size.y)
                 throw new AssertionError("Floating button off screen after rotation: "+dockAfter+" size "+size);
             ui.setRotation(tablet ? UiAutomation.ROTATION_FREEZE_90 : UiAutomation.ROTATION_FREEZE_0);
             SystemClock.sleep(2000);
             Rect restore = new Rect();
-            find("译→한 OFF").getBoundsInScreen(restore);
+            AccessibilityNodeInfo restoredButton = find("译→한 OFF");
+            if (!restoredButton.refresh()) throw new AssertionError("Dock not attached after restore");
+            restoredButton.getBoundsInScreen(restore);
             android.graphics.Point restoredSize = new android.graphics.Point();
             ((android.view.WindowManager)getContext().getSystemService(android.content.Context.WINDOW_SERVICE))
                     .getDefaultDisplay().getRealSize(restoredSize);
