@@ -271,6 +271,7 @@ public class Probe extends Instrumentation {
                 if (lookup(w.getRoot(),"원문")!=null || lookup(w.getRoot(),"비교")!=null)
                     throw new AssertionError("Dynamic password left translation visible");
             android.util.Log.i("ShopProbe","Dynamic password hides translations");
+            tap("译→한 ON",false);
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Sensitive");
