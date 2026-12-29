@@ -7,6 +7,16 @@ final class CaptureQueue {
         final String pkg;
         final boolean manual;
         private boolean retried;
+        private int windowId = -1;
+
+        // The first pre-capture check pins this request to the actual root.
+        // A retry or async result must never migrate to a different dialog.
+        boolean acceptWindow(int id) {
+            if (id < 0) return false;
+            if (windowId < 0) windowId = id;
+            return windowId == id;
+        }
+
         Request(String pkg, boolean manual) {
             this.pkg = pkg;
             this.manual = manual;

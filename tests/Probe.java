@@ -88,6 +88,15 @@ public class Probe extends Instrumentation {
             while(in.read()!=-1) {}
         }
     }
+    void assertManualResultCleared() {
+        find("译→한 OFF");
+        visible = new StringBuilder();
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            AccessibilityNodeInfo root = window.getRoot();
+            if (lookup(root,"원문") != null || lookup(root,"비교") != null || lookup(root,"=번역") != null)
+                throw new AssertionError("Stale manual result after option change");
+        }
+    }
     void checkScale(int expected) {
         AccessibilityNodeInfo bar = find("<scale>");
         AccessibilityNodeInfo.RangeInfo range = bar.getRangeInfo();
@@ -450,6 +459,23 @@ public class Probe extends Instrumentation {
             tap("닫기",false);
             android.util.Log.i("ShopProbe", "Deferred option changes translated after both pauses");
             tap("译→한 ON",false);
+            tap("译→한 OFF",true);
+            find("원문");
+            tap("CHANGE OPTION",false);
+            find("=黑");
+            SystemClock.sleep(1300);
+            assertManualResultCleared();
+            tap("译→한 OFF",true);
+            find("원문");
+            tap("비교",false);
+            find("黑   ·   검정");
+            tap("닫기",false);
+            find("원문");
+            runOnMainSync(() -> Changing.option.get().setText("红"));
+            find("=红");
+            SystemClock.sleep(1600);
+            assertManualResultCleared();
+            report.putString("manual", "MANUAL_OPTION_RESET_OK");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Single");

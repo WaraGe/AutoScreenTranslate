@@ -7,6 +7,10 @@ public final class CaptureQueueTest {
         CaptureQueue.Request a = q.schedule("shop", false);
         assert q.start(a) == a;
         assert q.current(a, "shop", true);
+        assert !a.acceptWindow(-1);
+        assert a.acceptWindow(0);
+        assert !a.acceptWindow(1);
+        assert a.acceptWindow(0);
         assert !q.current(a, "other", true);
         assert !q.current(a, "shop", false);
         CaptureQueue.Request b = q.schedule("shop", false);
@@ -34,7 +38,10 @@ public final class CaptureQueueTest {
         CaptureQueue.Request retry = q.schedule("shop", true);
         assert !q.retry(retry);
         assert q.start(retry) == retry;
+        assert retry.acceptWindow(12);
         assert q.retry(retry);
+        assert !retry.acceptWindow(13);
+        assert retry.acceptWindow(12);
         assert q.start(retry) == retry;
         assert !q.retry(retry);
         CaptureQueue.Request newer = q.schedule("other", false);
@@ -42,6 +49,7 @@ public final class CaptureQueueTest {
         assert !q.retry(retry);
         assert q.finish(retry) == newer;
         assert q.start(newer) == newer;
+        assert newer.acceptWindow(13);
         assert q.retry(newer);
         q.invalidate();
         assert q.start(newer) == null;
