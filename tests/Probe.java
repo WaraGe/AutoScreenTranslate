@@ -527,8 +527,33 @@ public class Probe extends Instrumentation {
             tap("译→한 OFF",true);
             find("비교");
             tap("비교",false);
+            tap("红   ·   빨강",false);
+            tap("A 저장",false);
+            find("A   红");
+            // Sleep with the picker open, then wake the test emulator. A
+            // manual result must not reappear until the next explicit request.
+            PowerManager power = getContext().getSystemService(PowerManager.class);
+            try {
+                shell("input keyevent KEYCODE_SLEEP");
+                for (int i=0; i<20 && power.isInteractive(); i++) SystemClock.sleep(200);
+                if (power.isInteractive()) throw new AssertionError("Emulator did not sleep");
+                SystemClock.sleep(1200);
+            } finally {
+                shell("input keyevent KEYCODE_WAKEUP");
+                SystemClock.sleep(1100);
+                shell("wm dismiss-keyguard");
+            }
+            find("=红");
+            assertManualResultCleared();
+            for (AccessibilityWindowInfo w : ui.getWindows())
+                if (countOptions(w.getRoot()) != 0) throw new AssertionError("Comparison survived sleep");
+            tap("译→한 OFF",true);
+            find("비교");
+            tap("비교",false);
+            find("A   선택 전");
             find("红   ·   빨강");
             tap("닫기",false);
+            report.putString("sleep", "SLEEP_RESET_OK");
             android.util.Log.i("ShopProbe", "Single Chinese color translated offline");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
