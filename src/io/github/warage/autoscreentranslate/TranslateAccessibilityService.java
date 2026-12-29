@@ -242,6 +242,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
             }
             return;
         }
+        if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            if (currentPackage.contentEquals(pkg) && isTargetApp(currentPackage)
+                    && Prefs.enabled(this) && picker == null && !touchedResult) {
+                if (event.isPassword()) cancelScreen();
+                else request(false, Prefs.scrollDelay(this) + 350);
+            }
+            return;
+        }
         // Non-focusable controls, toast messages and scroll events from the
         // comparison list are not navigation in the target app.
         if (getPackageName().contentEquals(pkg)
