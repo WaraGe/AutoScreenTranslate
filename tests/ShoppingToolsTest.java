@@ -48,6 +48,18 @@ public class ShoppingToolsTest {
         assert "검정".equals(ShoppingTools.glossary("黑"));
         assert "흰색".equals(ShoppingTools.glossary("白"));
         assert ShoppingTools.glossary("红色套装")==null;
+        assert "검정".equals(ShoppingTools.translateTerm("黑 色",t));
+        assert "빨강".equals(ShoppingTools.translateTerm("红色",t));
+        java.util.List<String> colors = java.util.Arrays.asList("红色","黑色");
+        assert ShoppingTools.splitOptions("红色\n黑色", colors, t, false);
+        assert ShoppingTools.splitOptions("购物车\n￥２９９", java.util.Arrays.asList("购物车","￥２９９"), t, true);
+        assert !ShoppingTools.splitOptions("购物车\n￥２９９", java.util.Arrays.asList("购物车","￥２９９"), t, false);
+        assert !ShoppingTools.splitOptions("购物车\n满200减20元", java.util.Arrays.asList("购物车","满200减20元"), t, true);
+        assert !ShoppingTools.splitOptions("红色\n黑色套装", java.util.Arrays.asList("红色","黑色套装"), t, true);
+        assert !ShoppingTools.splitOptions("红色\n黑色套装", colors, t, true);
+        assert !ShoppingTools.splitOptions("不\n含笔", java.util.Arrays.asList("不","含笔"), t, true);
+        assert !ShoppingTools.splitOptions("红色\n黑色", colors, ShoppingTools.parseTerms("红色黑色=두 가지 색상"), true);
+        assert ShoppingTools.splitOptions("笔\n黑色", java.util.Arrays.asList("笔","黑色"), t, true);
         assert "장바구니".equals(ShoppingTools.glossary("购 物 车"));
     }
 }

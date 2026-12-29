@@ -388,16 +388,26 @@ public class TranslateAccessibilityService extends AccessibilityService {
         int[] edges = new int[4];
         if (crop) for (int i = 0; i < 4; i++) edges[i] = prefs.getInt("edge" + i, 0);
         try {
+            Rect dockBounds = new Rect();
+            if (dock != null && dock.isShown()) {
+                int[] pos = new int[2];
+                dock.getLocationOnScreen(pos);
+                dockBounds.set(pos[0], pos[1], pos[0] + dock.getWidth(), pos[1] + dock.getHeight());
+            }
             takeScreenshot(Display.DEFAULT_DISPLAY, bg, new TakeScreenshotCallback() {
                 @Override public void onSuccess(ScreenshotResult result) {
                     Bitmap copy = null;
                     try (HardwareBuffer buffer = result.getHardwareBuffer()) {
                         Bitmap hw = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
                         if (hw != null) {
-                            try { copy = hw.copy(Bitmap.Config.ARGB_8888, false); }
+                            try { copy = hw.copy(Bitmap.Config.ARGB_8888, !dockBounds.isEmpty()); }
                             finally { hw.recycle(); }
                         }
-                    } catch (RuntimeException | OutOfMemoryError ignored) { }
+                        if (copy != null) CaptureBitmap.maskDock(copy, dockBounds);
+                    } catch (RuntimeException | OutOfMemoryError ignored) {
+                        if (copy != null) copy.recycle();
+                        copy = null;
+                    }
                     if (copy == null) {
                         handler.post(() -> retryCapture(r));
                         return;
@@ -449,22 +459,51 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
     }
 
+    private static final class Region {
+        final String text;
+        final Rect bounds;
+        Region(String text, Rect bounds) {
+            this.text = text;
+            this.bounds = bounds;
+        }
+    }
+
+    private static boolean inArea(Rect bounds, boolean excludeEdges, float invScale, int screenH) {
+        if (bounds == null || bounds.isEmpty()) return false;
+        if (!excludeEdges) return true;
+        float center = bounds.exactCenterY() * invScale;
+        return center >= screenH * 0.05f && center <= screenH * 0.92f;
+    }
+
     private void translateBlocks(CaptureQueue.Request request, Text text, float invScale, int screenH, int left, int top, boolean crop) {
-        List<Text.TextBlock> blocks = new ArrayList<>();
+        List<Region> blocks = new ArrayList<>();
+        boolean convert = Prefs.priceConvert(this);
+        boolean glossary = Prefs.glossary(this);
+        boolean excludeEdges = !crop && Prefs.excludeEdges(this);
         for (Text.TextBlock block : text.getTextBlocks()) {
+            if (blocks.size() >= MAX_BLOCKS) break;
             String s = block.getText().trim();
-            boolean priceOnly = Prefs.priceConvert(this) && ShoppingTools.looksLikePrice(s);
-            if (((!s.isEmpty() && (containsCjk(s) || priceOnly || ShopSettings.spec(s)))
-                    || (Prefs.glossary(this) && terms.containsKey(ShoppingTools.normalizeKey(s))))
-                    && block.getBoundingBox() != null) {
-                if (!crop && Prefs.excludeEdges(this)) {
-                    Rect bb = block.getBoundingBox();
-                    float cy = (bb.top + bb.bottom) / 2f * invScale;
-                    if (cy < screenH * 0.05f || cy > screenH * 0.92f) continue;
+            List<Text.Line> lines = block.getLines();
+            if (glossary && lines.size() > 1 && lines.size() <= MAX_BLOCKS - blocks.size()) {
+                List<String> parts = new ArrayList<>(lines.size());
+                for (Text.Line line : lines) {
+                    Rect bounds = line.getBoundingBox();
+                    if (bounds == null || bounds.isEmpty()) break;
+                    parts.add(line.getText().trim());
                 }
-                blocks.add(block);
-                if (blocks.size() >= MAX_BLOCKS) break;
+                if (parts.size() == lines.size() && ShoppingTools.splitOptions(s, parts, terms, convert)) {
+                    for (int i = 0; i < lines.size(); i++) {
+                        Rect bounds = lines.get(i).getBoundingBox();
+                        if (inArea(bounds, excludeEdges, invScale, screenH))
+                            blocks.add(new Region(parts.get(i), bounds));
+                    }
+                    continue;
+                }
             }
+            if (s.isEmpty() || !inArea(block.getBoundingBox(), excludeEdges, invScale, screenH)) continue;
+            if (containsCjk(s) || (convert && ShoppingTools.looksLikePrice(s)) || ShopSettings.spec(s)
+                    || (glossary && terms.containsKey(ShoppingTools.normalizeKey(s))))
+                blocks.add(new Region(s, block.getBoundingBox()));
         }
         if (blocks.isEmpty()) { finish(request); return; }
         java.util.Map<String, String> history = new java.util.LinkedHashMap<>();
@@ -473,19 +512,18 @@ public class TranslateAccessibilityService extends AccessibilityService {
         java.util.Map<String, com.google.android.gms.tasks.Task<String>> inFrame =
                 new java.util.HashMap<>();
         AtomicInteger remaining = new AtomicInteger(blocks.size());
-        for (Text.TextBlock block : blocks) {
-            String src = block.getText().trim().replace("\n", " ");
-            Rect r = new Rect(block.getBoundingBox());
+        for (Region block : blocks) {
+            String src = block.text.replace("\n", " ");
+            Rect r = new Rect(block.bounds);
             r.left = Math.round(r.left * invScale);
             r.top = Math.round(r.top * invScale);
             r.right = Math.round(r.right * invScale);
             r.bottom = Math.round(r.bottom * invScale);
             r.offset(left, top);
-            boolean convert = Prefs.priceConvert(this);
             String price = convert
                     ? ShoppingTools.priceLabel(src, Prefs.cnyRate(this)) : null;
             String unit = convert ? ShoppingTools.unitSuffix(src) : "";
-            String gloss = Prefs.glossary(this) ? ShoppingTools.translateTerm(src, terms) : null;
+            String gloss = glossary ? ShoppingTools.translateTerm(src, terms) : null;
             if (!containsCjk(src) && price == null && gloss == null) {
                 history.put(src, src);
                 if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);

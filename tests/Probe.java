@@ -97,6 +97,13 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Stale manual result after option change");
         }
     }
+    int countOptions(AccessibilityNodeInfo node) {
+        if (node == null) return 0;
+        int count = "android.widget.CheckBox".contentEquals(String.valueOf(node.getClassName()))
+                && "io.github.warage.autoscreentranslate".contentEquals(String.valueOf(node.getPackageName())) ? 1 : 0;
+        for (int i = 0; i < node.getChildCount(); i++) count += countOptions(node.getChild(i));
+        return count;
+    }
     void checkScale(int expected) {
         AccessibilityNodeInfo bar = find("<scale>");
         AccessibilityNodeInfo.RangeInfo range = bar.getRangeInfo();
@@ -220,6 +227,18 @@ public class Probe extends Instrumentation {
                 finish(Activity.RESULT_OK, report);
                 return;
             }
+            java.lang.reflect.Method mask = bitmapClass.getDeclaredMethod("maskDock",
+                    android.graphics.Bitmap.class, Rect.class);
+            mask.setAccessible(true);
+            android.graphics.Bitmap sample = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888);
+            sample.eraseColor(android.graphics.Color.BLACK);
+            mask.invoke(null, sample, new Rect(8, 10, 20, 20));
+            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+                int expected = x >= 8 && y >= 10 ? android.graphics.Color.WHITE : android.graphics.Color.BLACK;
+                if (sample.getPixel(x,y) != expected) throw new AssertionError("Dock mask exceeded its bounds");
+            }
+            sample.recycle();
+            report.putString("mask", "DOCK_MASK_OK");
             // Inspect only synthetic clip data, never the device clipboard.
             java.lang.reflect.Method makeClip = targetContext.getClassLoader().loadClass(
                     "io.github.warage.autoscreentranslate.MainActivity")
@@ -476,6 +495,27 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(1600);
             assertManualResultCleared();
             report.putString("manual", "MANUAL_OPTION_RESET_OK");
+            // Closely spaced options must be selectable independently even
+            // when the recognizer returns a single multi-line text block.
+            runOnMainSync(() -> {
+                android.widget.TextView options = Changing.option.get();
+                options.setTextSize(60);
+                options.getLayoutParams().height = 800;
+                options.requestLayout();
+                options.setText("红色\n黑色");
+            });
+            SystemClock.sleep(1300);
+            tap("译→한 OFF",true);
+            find("원문");
+            tap("비교",false);
+            tap("红色   ·   빨강",false);
+            tap("黑色   ·   검정",false);
+            find("비교 항목 선택 · 2/4");
+            int optionCount = 0;
+            for (AccessibilityWindowInfo w : ui.getWindows()) optionCount += countOptions(w.getRoot());
+            if (optionCount != 2) throw new AssertionError("Unexpected OCR option count " + optionCount);
+            tap("닫기",false);
+            report.putString("colors", "COLOR_ROWS_OK");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Single");

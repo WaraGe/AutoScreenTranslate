@@ -29,6 +29,9 @@ final class ShoppingTools {
             {"现货", "재고 있음"}, {"预售", "예약판매"}, {"缺货", "품절"},
             {"红", "빨강"}, {"黑", "검정"}, {"白", "흰색"}, {"蓝", "파랑"},
             {"绿", "초록"}, {"灰", "회색"}, {"粉", "분홍"}, {"紫", "보라"},
+            {"红色", "빨강"}, {"黑色", "검정"}, {"白色", "흰색"}, {"蓝色", "파랑"},
+            {"绿色", "초록"}, {"灰色", "회색"}, {"粉色", "분홍"}, {"紫色", "보라"},
+            {"金色", "금색"}, {"银色", "은색"}, {"深灰色", "진회색"}, {"浅灰色", "연회색"},
             {"颜色", "색상"}, {"尺码", "사이즈"}, {"规格", "옵션/규격"},
             {"数量", "수량"}, {"价格", "가격"}, {"原价", "정가"},
             {"活动价", "행사가"}, {"到手价", "실구매가"}, {"满减", "금액 할인"},
@@ -129,6 +132,25 @@ final class ShoppingTools {
     private static final Pattern RANGE = Pattern.compile("(?<![0-9.,])" + AMOUNT
             + "\\s*[-~～–—至]\\s*" + AMOUNT + "(?![A-Za-z0-9])");
     private static final Pattern PRICE = Pattern.compile("(?<![0-9.,])" + AMOUNT);
+
+    // OCR can group several option buttons into one block. Never pick words
+    // out of a sentence or split a wrapped full-block glossary override.
+    static boolean splitOptions(String block, java.util.List<String> lines,
+                                Map<String,String> personal, boolean convert) {
+        if (lines.size() < 2 || translateTerm(block, personal) != null) return false;
+        boolean hasTerm = false;
+        StringBuilder joined = new StringBuilder();
+        for (String line : lines) {
+            joined.append(line);
+            if (translateTerm(line, personal) != null) {
+                hasTerm = true;
+            } else if (!convert || line.length() > 64 || !looksLikePrice(line)
+                    || !PRICE.matcher(normalize(line.trim())).matches()) {
+                return false;
+            }
+        }
+        return hasTerm && normalizeKey(block).equals(normalizeKey(joined.toString()));
+    }
 
     private static String normalize(String src) {
         StringBuilder s = new StringBuilder(src.length());
