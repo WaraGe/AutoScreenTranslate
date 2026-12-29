@@ -64,6 +64,25 @@ public class Probe extends Instrumentation {
         shell(hold?"input swipe "+point+" "+point+" 850":"input tap "+point);
         SystemClock.sleep(750);
     }
+    // Send a definite first move beyond touch slop, even on a slow emulator.
+    // Verify delivery rather than relying on shell swipe timing and exit status.
+    void dragDock(Rect start, int endX, int endY) {
+        android.util.Log.i("ShopProbe", "Drag dock from "+start+" to "+endX+","+endY);
+        long down = SystemClock.uptimeMillis();
+        for (int i = 0; i <= 13; i++) {
+            int action = i == 0 ? android.view.MotionEvent.ACTION_DOWN :
+                    i == 13 ? android.view.MotionEvent.ACTION_UP : android.view.MotionEvent.ACTION_MOVE;
+            float fraction = Math.min(i, 12) / 12f;
+            android.view.MotionEvent event = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    start.centerX() + (endX - start.centerX()) * fraction,
+                    start.centerY() + (endY - start.centerY()) * fraction, 0);
+            try {
+                event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                if (!ui.injectInputEvent(event, true)) throw new AssertionError("Dock drag injection failed at "+i);
+            } finally { event.recycle(); }
+            if (i > 0 && i < 13) SystemClock.sleep(20);
+        }
+    }
     void shell(String cmd) throws Exception {
         try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(cmd))){
             while(in.read()!=-1) {}
@@ -303,19 +322,23 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(1300);
             tap("译→한 OFF",true);
             find("원문"); find("译→한 OFF");
+            // Manual results expand the overlay. Read its position after layout.
+            SystemClock.sleep(800);
+            find("购物车");
             Rect dockBefore = new Rect();
-            find("译→한 OFF").getBoundsInScreen(dockBefore);
             int minTarget = Math.round(48 * getContext().getResources().getDisplayMetrics().density);
             for (String label : new String[]{"원문", "비교", "译→한 OFF"}) {
                 Rect target = new Rect();
-                find(label).getBoundsInScreen(target);
+                AccessibilityNodeInfo control = find(label);
+                if (!control.refresh()) throw new AssertionError("Detached dock control: "+label);
+                control.getBoundsInScreen(target);
+                if ("译→한 OFF".equals(label)) dockBefore.set(target);
                 if (target.width() < minTarget || target.height() < minTarget)
                     throw new AssertionError("Small dock target: " + label + " " + target);
             }
             // Drag far enough that the long axis must be clamped after rotation,
             // keeping the gesture away from the system corners.
-            shell("input swipe " + dockBefore.centerX() + " " + dockBefore.centerY() + " "
-                    + bounds.width()/10 + " " + bounds.height()/10 + " 800");
+            dragDock(dockBefore, bounds.width()/10, bounds.height()/10);
             // Android 11 can cache the pre-drag node even after WindowManager
             // has moved the overlay. Require fresh coordinates before rotating.
             Rect dragged = new Rect(dockBefore);
@@ -356,8 +379,7 @@ public class Probe extends Instrumentation {
             android.graphics.Point restoredSize = new android.graphics.Point();
             ((android.view.WindowManager)getContext().getSystemService(android.content.Context.WINDOW_SERVICE))
                     .getDefaultDisplay().getRealSize(restoredSize);
-            shell("input swipe " + restore.centerX() + " " + restore.centerY() + " "
-                    + (restoredSize.x - 80) + " " + (restoredSize.y - 200) + " 800");
+            dragDock(restore, restoredSize.x - 80, restoredSize.y - 200);
             SystemClock.sleep(700);
             report.putString("rotation", "DOCK_ROTATION_OK");
             android.util.Log.i("ShopProbe", "Floating button visible after drag and rotation");
