@@ -148,6 +148,21 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(1300);
             tap("译→한 OFF",true);
             find("원문"); find("译→한 OFF");
+            Rect dockBefore = new Rect();
+            find("译→한 OFF").getBoundsInScreen(dockBefore);
+            shell("input swipe " + dockBefore.centerX() + " " + dockBefore.centerY() + " 2 2 800");
+            ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
+            SystemClock.sleep(2000);
+            Rect dockAfter = new Rect();
+            find("译→한 OFF").getBoundsInScreen(dockAfter);
+            android.graphics.Point size = new android.graphics.Point();
+            ((android.view.WindowManager)getContext().getSystemService(android.content.Context.WINDOW_SERVICE))
+                    .getDefaultDisplay().getRealSize(size);
+            if (dockAfter.left < 0 || dockAfter.top < 0 || dockAfter.right > size.x || dockAfter.bottom > size.y)
+                throw new AssertionError("Floating button off screen after rotation: "+dockAfter+" size "+size);
+            ui.setRotation(tablet ? UiAutomation.ROTATION_FREEZE_90 : UiAutomation.ROTATION_FREEZE_0);
+            SystemClock.sleep(2000);
+            android.util.Log.i("ShopProbe", "Floating button visible after drag and rotation");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
             if (tablet) {
