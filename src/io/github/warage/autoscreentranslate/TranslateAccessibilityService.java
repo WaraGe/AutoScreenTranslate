@@ -105,6 +105,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         connected = true;
+        screenConfig = new android.content.res.Configuration(getResources().getConfiguration());
         active = new java.lang.ref.WeakReference<>(this);
         readTerms();
         bg = Executors.newSingleThreadExecutor();
@@ -734,14 +735,43 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
     }
 
+    private android.content.res.Configuration screenConfig;
+
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
         super.onConfigurationChanged(configuration);
-        if (dock != null) dock.post(this::keepDockVisible);
+        if (!connected || screenConfig == null) return;
+        boolean resized = screenConfig.orientation != configuration.orientation
+                || screenConfig.screenWidthDp != configuration.screenWidthDp
+                || screenConfig.screenHeightDp != configuration.screenHeightDp
+                || screenConfig.densityDpi != configuration.densityDpi;
+        screenConfig.setTo(configuration);
+        if (resized) {
+            // Even if the target keeps its window, the previous OCR coordinates
+            // are invalid. request cancels old work and respects manual-only mode.
+            request(false, Prefs.scrollDelay(this));
+        }
+        if (dock != null) {
+            sizeDockControls();
+            dock.post(this::keepDockVisible);
+        }
+    }
+
+    private void sizeDockControls() {
+        int target = Math.round(48 * getResources().getDisplayMetrics().density);
+        for (int i = 0; i < dock.getChildCount(); i++) {
+            TextView control = (TextView) dock.getChildAt(i);
+            control.setMinWidth(target);
+            control.setMinHeight(target);
+            control.setGravity(Gravity.CENTER);
+        }
     }
 
     private void showFloatingButton() {
         if (floatingButton != null || !Settings.canDrawOverlays(this)) return;
         dock = new android.widget.LinearLayout(this);
+        // Different text baselines can offset a child outside the overlay.
+        dock.setBaselineAligned(false);
+        dock.setGravity(Gravity.CENTER_VERTICAL);
         original = chip("원문");
         compare = chip("비교");
         original.setVisibility(View.GONE);
@@ -759,6 +789,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         dock.addView(original);
         dock.addView(compare);
         dock.addView(floatingButton);
+        sizeDockControls();
         updateFloatingButton();
         floatingButton.setTextSize(15);
         floatingButton.setPadding(28, 16, 28, 16);
