@@ -260,6 +260,9 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(2500);
             tap("译→한 OFF",true);
             find("원문");
+            tap("译→한 OFF",false);
+            find("译→한 ON");
+            find("원문");
             tap("REVEAL PASSWORD FIELD",false);
             find("<password-field>");
             SystemClock.sleep(1200);
