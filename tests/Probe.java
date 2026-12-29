@@ -162,6 +162,14 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Floating button off screen after rotation: "+dockAfter+" size "+size);
             ui.setRotation(tablet ? UiAutomation.ROTATION_FREEZE_90 : UiAutomation.ROTATION_FREEZE_0);
             SystemClock.sleep(2000);
+            Rect restore = new Rect();
+            find("译→한 OFF").getBoundsInScreen(restore);
+            android.graphics.Point restoredSize = new android.graphics.Point();
+            ((android.view.WindowManager)getContext().getSystemService(android.content.Context.WINDOW_SERVICE))
+                    .getDefaultDisplay().getRealSize(restoredSize);
+            shell("input swipe " + restore.centerX() + " " + restore.centerY() + " "
+                    + (restoredSize.x - 80) + " " + (restoredSize.y - 200) + " 800");
+            SystemClock.sleep(700);
             android.util.Log.i("ShopProbe", "Floating button visible after drag and rotation");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
