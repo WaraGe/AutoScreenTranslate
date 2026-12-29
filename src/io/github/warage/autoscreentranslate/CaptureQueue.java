@@ -9,12 +9,20 @@ final class CaptureQueue {
         private boolean retried;
         private int windowId = -1;
 
-        // The first pre-capture check pins this request to the actual root.
-        // A retry or async result must never migrate to a different dialog.
-        boolean acceptWindow(int id) {
-            if (id < 0) return false;
-            if (windowId < 0) windowId = id;
-            return windowId == id;
+        private int left, top, right, bottom;
+
+        // A split-screen divider can move without changing the window ID.
+        // Pin both before capture and reject stale frames, including retries.
+        boolean acceptWindow(int id, int l, int t, int r, int b) {
+            if (id < 0 || l >= r || t >= b) return false;
+            if (windowId < 0) {
+                windowId = id;
+                left = l;
+                top = t;
+                right = r;
+                bottom = b;
+            }
+            return windowId == id && left == l && top == t && right == r && bottom == b;
         }
 
         Request(String pkg, boolean manual) {

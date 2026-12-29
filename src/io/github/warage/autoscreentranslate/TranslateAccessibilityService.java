@@ -397,14 +397,20 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private boolean safeScreen(CaptureQueue.Request r) {
+        return safeScreen(r, new Rect());
+    }
+
+    private boolean safeScreen(CaptureQueue.Request r, Rect window) {
         if (!connected || screenPaused || !displayAvailable()
                 || !queue.current(r, currentPackage, Prefs.enabled(this))
                 || !isTargetApp(r.pkg) || !Settings.canDrawOverlays(this)) return false;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return false;
         try {
+            root.getBoundsInScreen(window);
             return r.pkg.equals(String.valueOf(root.getPackageName()))
-                    && r.acceptWindow(root.getWindowId()) && !hasPassword(root, 0);
+                    && r.acceptWindow(root.getWindowId(), window.left, window.top, window.right, window.bottom)
+                    && !hasPassword(root, 0);
         } finally { root.recycle(); }
     }
 
@@ -440,7 +446,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private void begin(CaptureQueue.Request r) {
         if (queue.start(r) == null) return;
-        if (!safeScreen(r)) { finish(r); return; }
+        Rect window = new Rect();
+        if (!safeScreen(r, window)) { finish(r); return; }
         android.content.SharedPreferences prefs = Prefs.of(this);
         boolean crop = prefs.getBoolean("crop", false);
         int[] edges = new int[4];
@@ -472,7 +479,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     }
                     CaptureBitmap.Frame frame = null;
                     try {
-                        frame = CaptureBitmap.prepare(copy, edges, OCR_MAX_WIDTH);
+                        frame = CaptureBitmap.prepare(copy, edges, OCR_MAX_WIDTH, window);
+                        if (frame == null) {
+                            handler.post(() -> finish(r));
+                            return;
+                        }
                         CaptureBitmap.Frame ready = frame;
                         if (!handler.post(() -> recognize(r, ready.input, ready.inverseScale,
                                 ready.height, ready.left, ready.top, crop))) {
@@ -496,8 +507,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private void recognize(CaptureQueue.Request r, Bitmap input, float invScale, int height, int left, int top, boolean crop) {
-        if (!connected || screenPaused || !displayAvailable()
-                || !queue.current(r, currentPackage, Prefs.enabled(this))) {
+        // The active pane may have changed while the display was copied.
+        if (!safeScreen(r)) {
             input.recycle();
             finish(r);
             return;
@@ -513,7 +524,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                         retryCapture(r);
                         return;
                     }
-                    blocks = collectRegions(task.getResult(), invScale, height, crop);
+                    blocks = collectRegions(task.getResult(), invScale, height, top, crop);
                     if (r.manual && Prefs.glossary(this)) {
                         index = colorToCheck(blocks);
                         if (index >= 0) tile = CaptureBitmap.colorTile(input, blocks.get(index).bounds);
@@ -537,14 +548,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
     }
 
-    private static boolean inArea(Rect bounds, boolean excludeEdges, float invScale, int screenH) {
+    private static boolean inArea(Rect bounds, boolean excludeEdges, float invScale, int screenH, int top) {
         if (bounds == null || bounds.isEmpty()) return false;
         if (!excludeEdges) return true;
-        float center = bounds.exactCenterY() * invScale;
+        float center = top + bounds.exactCenterY() * invScale;
         return center >= screenH * 0.05f && center <= screenH * 0.92f;
     }
 
-    private List<Region> collectRegions(Text text, float invScale, int screenH, boolean crop) {
+    private List<Region> collectRegions(Text text, float invScale, int screenH, int top, boolean crop) {
         List<Region> blocks = new ArrayList<>();
         boolean convert = Prefs.priceConvert(this);
         boolean glossary = Prefs.glossary(this);
@@ -563,13 +574,13 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 if (parts.size() == lines.size() && ShoppingTools.splitOptions(s, parts, terms, convert)) {
                     for (int i = 0; i < lines.size(); i++) {
                         Rect bounds = lines.get(i).getBoundingBox();
-                        if (inArea(bounds, excludeEdges, invScale, screenH))
+                        if (inArea(bounds, excludeEdges, invScale, screenH, top))
                             blocks.add(new Region(parts.get(i), bounds));
                     }
                     continue;
                 }
             }
-            if (s.isEmpty() || !inArea(block.getBoundingBox(), excludeEdges, invScale, screenH)) continue;
+            if (s.isEmpty() || !inArea(block.getBoundingBox(), excludeEdges, invScale, screenH, top)) continue;
             if (containsCjk(s) || (convert && ShoppingTools.looksLikePrice(s)) || ShopSettings.spec(s)
                     || (glossary && terms.containsKey(ShoppingTools.normalizeKey(s))))
                 blocks.add(new Region(s, block.getBoundingBox()));

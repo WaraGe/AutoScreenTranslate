@@ -128,28 +128,6 @@ public class Probe extends Instrumentation {
             android.content.Context targetContext = getContext().createPackageContext(
                     "io.github.warage.autoscreentranslate",
                     android.content.Context.CONTEXT_INCLUDE_CODE | android.content.Context.CONTEXT_IGNORE_SECURITY);
-            Class<?> bitmapClass = targetContext.getClassLoader().loadClass(
-                    "io.github.warage.autoscreentranslate.CaptureBitmap");
-            java.lang.reflect.Method prepare = bitmapClass.getDeclaredMethod("prepare",
-                    android.graphics.Bitmap.class, int[].class, int.class);
-            prepare.setAccessible(true);
-            android.graphics.Bitmap invalid = android.graphics.Bitmap.createBitmap(20, 20, android.graphics.Bitmap.Config.ARGB_8888);
-            try {
-                prepare.invoke(null, invalid, new int[0], 1200);
-                throw new AssertionError("Invalid crop should fail");
-            } catch (java.lang.reflect.InvocationTargetException expected) {
-                if (!(expected.getCause() instanceof RuntimeException)) throw expected;
-            }
-            if (!invalid.isRecycled()) throw new AssertionError("Failed capture leaked bitmap");
-            android.graphics.Bitmap wide = android.graphics.Bitmap.createBitmap(100, 40, android.graphics.Bitmap.Config.ARGB_8888);
-            Object frame = prepare.invoke(null, wide, new int[]{0, 0, 0, 0}, 50);
-            java.lang.reflect.Field inputField = frame.getClass().getDeclaredField("input");
-            inputField.setAccessible(true);
-            android.graphics.Bitmap prepared = (android.graphics.Bitmap) inputField.get(frame);
-            if (prepared.getWidth() != 50 || !wide.isRecycled())
-                throw new AssertionError("Scaled capture ownership incorrect");
-            prepared.recycle();
-            android.util.Log.i("ShopProbe", "Capture bitmap failure and cleanup checked");
             Class<?> layoutClass = targetContext.getClassLoader().loadClass(
                     "io.github.warage.autoscreentranslate.LabelTextLayout");
             java.lang.reflect.Method buildLayout = layoutClass.getMethod("build",
@@ -227,6 +205,53 @@ public class Probe extends Instrumentation {
                 finish(Activity.RESULT_OK, report);
                 return;
             }
+            Class<?> bitmapClass = targetContext.getClassLoader().loadClass(
+                    "io.github.warage.autoscreentranslate.CaptureBitmap");
+            java.lang.reflect.Method prepare = bitmapClass.getDeclaredMethod("prepare",
+                    android.graphics.Bitmap.class, int[].class, int.class, Rect.class);
+            prepare.setAccessible(true);
+            android.graphics.Bitmap invalid = android.graphics.Bitmap.createBitmap(20, 20, android.graphics.Bitmap.Config.ARGB_8888);
+            try {
+                prepare.invoke(null, invalid, new int[0], 1200, new Rect(0, 0, 20, 20));
+                throw new AssertionError("Invalid crop should fail");
+            } catch (java.lang.reflect.InvocationTargetException expected) {
+                if (!(expected.getCause() instanceof RuntimeException)) throw expected;
+            }
+            if (!invalid.isRecycled()) throw new AssertionError("Failed capture leaked bitmap");
+            android.graphics.Bitmap wide = android.graphics.Bitmap.createBitmap(100, 40, android.graphics.Bitmap.Config.ARGB_8888);
+            Object frame = prepare.invoke(null, wide, new int[]{0, 0, 0, 0}, 50, new Rect(0, 0, 100, 40));
+            java.lang.reflect.Field inputField = frame.getClass().getDeclaredField("input");
+            inputField.setAccessible(true);
+            android.graphics.Bitmap prepared = (android.graphics.Bitmap) inputField.get(frame);
+            if (prepared.getWidth() != 50 || !wide.isRecycled())
+                throw new AssertionError("Scaled capture ownership incorrect");
+            prepared.recycle();
+            android.util.Log.i("ShopProbe", "Capture bitmap failure and cleanup checked");
+            // Left pane is private. The right pane also has a top inset
+            // and user-selected bottom/right margins relative to the display.
+            android.graphics.Bitmap panes = android.graphics.Bitmap.createBitmap(100, 80, android.graphics.Bitmap.Config.ARGB_8888);
+            panes.eraseColor(android.graphics.Color.RED);
+            Rect pane = new Rect(50, 20, 100, 80);
+            android.graphics.Paint paint = new android.graphics.Paint();
+            paint.setColor(android.graphics.Color.GREEN);
+            new android.graphics.Canvas(panes).drawRect(pane, paint);
+            Object clipped = prepare.invoke(null, panes, new int[]{0, 25, 0, 10}, 20, pane);
+            android.graphics.Bitmap tileInput = (android.graphics.Bitmap) inputField.get(clipped);
+            java.lang.reflect.Field xOffset = clipped.getClass().getDeclaredField("left");
+            java.lang.reflect.Field yOffset = clipped.getClass().getDeclaredField("top");
+            xOffset.setAccessible(true);
+            yOffset.setAccessible(true);
+            if (!panes.isRecycled() || tileInput.getWidth() != 20 || tileInput.getHeight() != 20
+                    || xOffset.getInt(clipped) != 50 || yOffset.getInt(clipped) != 20)
+                throw new AssertionError("Incorrect window and crop intersection");
+            for (int y=0; y<20; y++) for (int x=0; x<20; x++)
+                if (tileInput.getPixel(x,y) != android.graphics.Color.GREEN)
+                    throw new AssertionError("Adjacent pane reached OCR");
+            tileInput.recycle();
+            android.graphics.Bitmap outside = android.graphics.Bitmap.createBitmap(100, 80, android.graphics.Bitmap.Config.ARGB_8888);
+            if (prepare.invoke(null, outside, new int[]{0, 0, 40, 0}, 100, new Rect(0, 0, 30, 80)) != null
+                    || !outside.isRecycled()) throw new AssertionError("Disjoint crop must discard frame");
+            report.putString("window", "WINDOW_CROP_OK");
             java.lang.reflect.Method mask = bitmapClass.getDeclaredMethod("maskDock",
                     android.graphics.Bitmap.class, Rect.class);
             mask.setAccessible(true);
