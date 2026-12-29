@@ -469,7 +469,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 }
                 if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
             } else {
-                inFrame.computeIfAbsent(src, translator::translate)
+                TranslationDispatch.start(() -> {
+                    inFrame.computeIfAbsent(src, translator::translate)
                         .addOnSuccessListener(ko -> {
                             if (!queue.current(request, currentPackage, Prefs.enabled(this))) return;
                             cache.put(src, ko);
@@ -484,6 +485,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
                         .addOnCompleteListener(t -> {
                             if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
                         });
+                }, () -> {
+                    if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
+                });
             }
         }
     }
