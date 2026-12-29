@@ -80,8 +80,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.2.2 -p AutoScreenTranslate-0.2.2.apk -D /tmp
-          echo "1c41685ab7baf46f04f7d247f8c04ab89467ca27a7a517c4f533971e2bdd48cd  /tmp/AutoScreenTranslate-0.2.2.apk" | sha256sum -c -
+          gh release download v0.2.3 -p AutoScreenTranslate-0.2.3.apk -D /tmp
+          echo "dd8294d2332c38cc689ffd7de71e801f8f70480a84d06ff060473e573c03adb2  /tmp/AutoScreenTranslate-0.2.3.apk" | sha256sum -c -
       - run: sudo chown "$USER" /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 15
