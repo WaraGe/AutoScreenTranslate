@@ -823,6 +823,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (picker != null) { dismissPicker(); return; }
         if (rows.isEmpty()) return;
         android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setAccessibilityPaneTitle("쇼핑 옵션 비교");
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
         box.setPadding(26, 24, 26, 24);
         GradientDrawable bg = new GradientDrawable();
@@ -840,8 +841,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
         android.widget.LinearLayout actions = new android.widget.LinearLayout(this);
         java.util.Set<String> checked = new java.util.LinkedHashSet<>();
         List<android.widget.CheckBox> choices = new ArrayList<>();
+        int targetSize = Math.round(48 * getResources().getDisplayMetrics().density);
         for (String name : new String[]{"A 저장", "B 저장", "초기화", "닫기"}) {
             TextView button = chip(name);
+            button.setAccessibilityDelegate(buttonActions);
+            button.setMinHeight(targetSize);
             button.setPadding(16, 18, 16, 18);
             button.setGravity(Gravity.CENTER);
             actions.addView(button, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
@@ -865,6 +869,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         box.addView(actions);
         box.addView(summaryScroll, new android.widget.LinearLayout.LayoutParams(-1, 0, 0.60f));
         TextView count = chip("비교 항목 선택 · 0/4");
+        count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         box.addView(count);
         android.widget.ScrollView list = new android.widget.ScrollView(this);
         android.widget.LinearLayout items = new android.widget.LinearLayout(this);
@@ -872,6 +877,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         list.addView(items);
         for (String row : rows) {
             android.widget.CheckBox check = new android.widget.CheckBox(this);
+            check.setMinHeight(targetSize);
             check.setText(row);
             check.setTextColor(Color.WHITE);
             check.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(88, 223, 196)));
@@ -938,10 +944,59 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
     }
 
+    private boolean moveDock(boolean horizontal) {
+        if (dock == null || !dock.isShown() || !dock.isAttachedToWindow() || Prefs.buttonLock(this))
+            return false;
+        WindowManager.LayoutParams lp = (WindowManager.LayoutParams) dock.getLayoutParams();
+        Rect screen = wm.getCurrentWindowMetrics().getBounds();
+        int margin = Math.round(16 * getResources().getDisplayMetrics().density);
+        int x = lp.x, y = lp.y;
+        if (horizontal) lp.x = DockPosition.oppositeEdge(x, screen.width(), dock.getWidth(), margin);
+        else lp.y = DockPosition.oppositeEdge(y, screen.height(), dock.getHeight(), margin);
+        if (lp.x == x && lp.y == y) return false;
+        try {
+            wm.updateViewLayout(dock, lp);
+        } catch (RuntimeException ignored) {
+            lp.x = x;
+            lp.y = y;
+            return false;
+        }
+        Prefs.of(this).edit().putInt(Prefs.KEY_BTN_X, lp.x).putInt(Prefs.KEY_BTN_Y, lp.y).apply();
+        return true;
+    }
+
+    private final View.AccessibilityDelegate buttonActions = new View.AccessibilityDelegate() {
+        @Override public void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(view, info);
+            info.setClassName(android.widget.Button.class.getName());
+            if (view != floatingButton) return;
+            boolean enabled = Prefs.enabled(TranslateAccessibilityService.this);
+            info.setContentDescription("화면 번역");
+            info.setStateDescription(enabled ? "자동 번역 켜짐" : "자동 번역 꺼짐");
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,
+                    enabled ? "자동 번역 끄기" : "자동 번역 켜기"));
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK,
+                    "현재 화면 한 번 번역"));
+            if (!Prefs.buttonLock(TranslateAccessibilityService.this)) {
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.move_dock_horizontal, "버튼 좌우 이동"));
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.move_dock_vertical, "버튼 상하 이동"));
+            }
+        }
+
+        @Override public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
+            if (host == floatingButton) {
+                if (action == R.id.move_dock_horizontal) return moveDock(true);
+                if (action == R.id.move_dock_vertical) return moveDock(false);
+            }
+            return super.performAccessibilityAction(host, action, args);
+        }
+    };
+
     private void sizeDockControls() {
         int target = Math.round(48 * getResources().getDisplayMetrics().density);
         for (int i = 0; i < dock.getChildCount(); i++) {
             TextView control = (TextView) dock.getChildAt(i);
+            control.setAccessibilityDelegate(buttonActions);
             control.setMinWidth(target);
             control.setMinHeight(target);
             control.setGravity(Gravity.CENTER);
