@@ -122,6 +122,30 @@ public class Probe extends Instrumentation {
         }
         throw new AssertionError(action + " did not move " + start + " to " + end);
     }
+    // Simulate an unresponsive SDK without waiting for a network download.
+    void verifyModelRecovery(ClassLoader loader) throws Exception {
+        Class<?> type = loader.loadClass("io.github.warage.autoscreentranslate.ModelRefresh");
+        java.lang.reflect.Constructor<?> ctor = type.getDeclaredConstructor(java.util.function.Consumer.class);
+        java.lang.reflect.Method finish = type.getDeclaredMethod("finish", Object.class);
+        java.lang.reflect.Method cancel = type.getDeclaredMethod("cancel");
+        ctor.setAccessible(true);
+        finish.setAccessible(true);
+        cancel.setAccessible(true);
+        StringBuilder events = new StringBuilder();
+        java.util.function.Consumer<Boolean> receive = value -> events.append(value == null ? "timeout" : value ? "ready" : "failed");
+        Runnable old = (Runnable) ctor.newInstance(receive);
+        old.run();
+        Runnable retry = (Runnable) ctor.newInstance(receive);
+        finish.invoke(old, true);
+        finish.invoke(retry, true);
+        retry.run();
+        Runnable detached = (Runnable) ctor.newInstance(receive);
+        cancel.invoke(detached);
+        finish.invoke(detached, false);
+        detached.run();
+        if (!"timeoutready".contentEquals(events)) throw new AssertionError("Unexpected model events " + events);
+    }
+
     // Supply a missing callback deterministically without remote model downloads.
     // Run the dispatcher in the installed APK, not a copy of the app class.
     @SuppressWarnings("unchecked")
@@ -384,6 +408,8 @@ public class Probe extends Instrumentation {
             report.putString("updateAsset", "UPDATE_ASSET_OK");
             verifyCaptureDeadline(targetContext.getClassLoader());
             report.putString("captureDeadline", "CAPTURE_DEADLINE_OK");
+            verifyModelRecovery(targetContext.getClassLoader());
+            report.putString("modelRecovery", "MODEL_RECOVERY_OK");
             verifyTranslationDeadline(targetContext.getClassLoader());
             report.putString("deadline", "TRANSLATION_DEADLINE_OK");
             Class<?> bitmapClass = targetContext.getClassLoader().loadClass(

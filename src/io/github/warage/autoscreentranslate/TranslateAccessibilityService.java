@@ -75,7 +75,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
     }
     private boolean modelReady;
-    private boolean downloading;
+    private ModelRefresh<Boolean> modelAttempt;
     private CaptureQueue.Request waitingForModel;
     private int activeWindow = -1;
     private boolean showingOriginal;
@@ -157,12 +157,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         recognizer = TextRecognition.getClient(
                 new ChineseTextRecognizerOptions.Builder().build());
-        TranslatorOptions opts = new TranslatorOptions.Builder()
-                .setSourceLanguage(TranslateLanguage.CHINESE)
-                .setTargetLanguage(TranslateLanguage.KOREAN)
-                .build();
-        translator = Translation.getClient(opts);
-        modelReady = downloading = false;
+        cancelModelAttempt();
+        modelReady = false;
+        retryAfter = 0;
         ensureModel();
         overlayOps = getSystemService(android.app.AppOpsManager.class);
         if (overlayOps != null) {
@@ -185,29 +182,42 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private long retryAfter;
 
+    private void cancelModelAttempt() {
+        if (modelAttempt == null) return;
+        handler.removeCallbacks(modelAttempt);
+        modelAttempt.cancel();
+        modelAttempt = null;
+    }
+
     private void ensureModel() {
-        if (downloading || modelReady || android.os.SystemClock.elapsedRealtime() < retryAfter) return;
-        downloading = true;
-        Translator client = translator;
-        TranslationDispatch.start(() -> client.downloadModelIfNeeded(new DownloadConditions.Builder().build())
-                .addOnCompleteListener(task -> {
-                    if (!connected || client != translator) return;
-                    downloading = false;
-                    modelReady = task.isSuccessful();
-                    retryAfter = modelReady ? 0 : android.os.SystemClock.elapsedRealtime() + 30000L;
-                    CaptureQueue.Request pending = waitingForModel;
-                    waitingForModel = null;
-                    boolean current = queue.current(pending, currentPackage, Prefs.enabled(this));
-                    if (ModelRefresh.shouldRefresh(modelReady, showingOriginal, picker != null, current)) {
-                        request(pending.manual, 400);
-                    } else if (modelReady && current && !pending.manual) {
-                        pendingAutoRefresh = true;
-                    }
-                }), () -> {
-            downloading = false;
-            retryAfter = android.os.SystemClock.elapsedRealtime() + 30000L;
+        if (!connected || modelAttempt != null || modelReady
+                || android.os.SystemClock.elapsedRealtime() < retryAfter) return;
+        ModelRefresh<Boolean> attempt = new ModelRefresh<>(success -> {
+            handler.removeCallbacks(modelAttempt);
+            modelAttempt = null;
+            modelReady = Boolean.TRUE.equals(success);
+            retryAfter = modelReady ? 0 : android.os.SystemClock.elapsedRealtime() + 30000L;
+            CaptureQueue.Request pending = waitingForModel;
             waitingForModel = null;
+            boolean current = queue.current(pending, currentPackage, Prefs.enabled(this));
+            if (ModelRefresh.shouldRefresh(modelReady, showingOriginal, picker != null, current)) {
+                request(pending.manual, 400);
+            } else if (modelReady && current && !pending.manual) {
+                pendingAutoRefresh = true;
+            }
         });
+        modelAttempt = attempt;
+        handler.postDelayed(attempt, ModelRefresh.DOWNLOAD_TIMEOUT_MS);
+        TranslationDispatch.start(() -> {
+            if (translator == null) {
+                translator = Translation.getClient(new TranslatorOptions.Builder()
+                        .setSourceLanguage(TranslateLanguage.CHINESE)
+                        .setTargetLanguage(TranslateLanguage.KOREAN)
+                        .build());
+            }
+            translator.downloadModelIfNeeded(new DownloadConditions.Builder().build())
+                    .addOnCompleteListener(task -> attempt.finish(task.isSuccessful()));
+        }, () -> attempt.finish(false));
     }
 
     private final CaptureQueue queue = new CaptureQueue();
@@ -224,6 +234,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     cache.evictAll();
                 }
                 if ("model_ready_time".equals(key)) {
+                    // A successful manual download supersedes an unanswered service check.
+                    cancelModelAttempt();
                     retryAfter = 0;
                     ensureModel();
                 }
@@ -1188,6 +1200,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         connected = false;
+        cancelModelAttempt();
         if (watchingScreen) {
             unregisterReceiver(screenChanges);
             watchingScreen = false;
@@ -1203,6 +1216,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         labelsView = null;
         if (recognizer != null) recognizer.close();
         if (translator != null) translator.close();
+        translator = null;
         cache.evictAll();
         return super.onUnbind(intent);
     }
