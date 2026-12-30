@@ -26,7 +26,8 @@ public class ShoppingToolsTest {
         assert "≈246,810~303,810원".equals(ShoppingTools.priceLabel("￥1,299–￥1,599",190));
         assert "≈56,810원 / ≈75,810원".equals(ShoppingTools.priceLabel("299元 399元",190));
         assert "≈24,510원".equals(ShoppingTools.priceLabel("¥１２９",190));
-        for (String invalid : new String[]{"¥12,34","¥1.299","¥0","¥","12GB+256GB","满200减20"})
+        for (String invalid : new String[]{"¥12,34","¥1.299","0-199元","12,34 - 299元","¥99-¥12,34",
+                "99元至0元","99-99999999元","99元-199","99至￥199","¥0","¥","12GB+256GB","满200减20"})
             assert ShoppingTools.priceLabel(invalid,190)==null : invalid;
         assert "펜 미포함".equals(ShoppingTools.glossary("不 含 笔"));
         assert "펜 포함".equals(ShoppingTools.glossary("含笔"));
@@ -38,13 +39,40 @@ public class ShoppingToolsTest {
         java.util.Map<String,String> t = ShoppingTools.parseTerms("购物车=카트\n笔=펜\n");
         for (String price : new String[]{"299元","￥ ２９９","299人民币","人民币299","299块钱"})
             assert "".equals(ShoppingTools.priceCaption(price,t,false)) : price;
+        for (String range : new String[]{"99-199元","99 元 至 199 元","¥99～199","￥９９－１９９元",
+                "99−199元","CNY99–CNY199","99元—￥199"}) {
+            assert "".equals(ShoppingTools.priceCaption(range,t,false)) : range;
+            assert "≈18,810~37,810원".equals(ShoppingTools.priceLabel(range,190)) : range;
+        }
         assert "정가".equals(ShoppingTools.priceCaption("原价： 399 元",t,true));
+        assert "정가".equals(ShoppingTools.priceCaption("原价：399至499元",t,true));
+        assert "실구매가".equals(ShoppingTools.priceCaption("到 手 价 1.2-1.5万元",t,true));
+        assert "카트".equals(ShoppingTools.priceCaption("购物车 ￥1,299–￥1,599",t,true));
+        assert ShoppingTools.priceCaption("原价399至499元",t,false)==null;
+        java.util.List<String> ranges = java.util.Arrays.asList("原价399至499元","到手价299至399元");
+        String rangeBlock = String.join("\n",ranges);
+        assert ShoppingTools.splitOptions(rangeBlock,ranges,t,true,true);
+        assert !ShoppingTools.splitOptions(rangeBlock,ranges,t,true,false);
+        assert !ShoppingTools.splitOptions(rangeBlock,ranges,t,false,true);
+        assert !ShoppingTools.splitOptions(rangeBlock,ranges,
+                ShoppingTools.parseTerms("原价399至499元到手价299至399元=두 가격"),true,true);
+        assert ShoppingTools.splitOptions("99-199元\n299元",java.util.Arrays.asList("99-199元","299元"),t,true,false);
+        assert !ShoppingTools.splitOptions("99-\n199元",java.util.Arrays.asList("99-","199元"),t,true,true);
+        // Long OCR padding must not cause nested whitespace backtracking on the UI thread.
+        String padding = String.join("", java.util.Collections.nCopies(200, " \t　\u00a0"));
+        long start = System.nanoTime();
+        assert "≈190원".equals(ShoppingTools.priceLabel("¥1" + padding + "x",190));
+        assert "≈18,810~37,810원".equals(ShoppingTools.priceLabel("99" + padding + "-199元",190));
+        assert "≈56,810원 / ≈75,810원".equals(ShoppingTools.priceLabel("299元" + padding + "399元",190));
+        long elapsed = (System.nanoTime() - start) / 1_000_000;
+        assert elapsed < 2000 : "Price padding stalled for " + elapsed + " ms";
+        System.out.println("Price range and padding checks passed in " + elapsed + " ms");
         assert "실구매가".equals(ShoppingTools.priceCaption("到 手 价 ￥２９９",t,true));
         assert "쿠폰 적용가".equals(ShoppingTools.priceCaption("券后价:299.00元",t,true));
         assert "카트".equals(ShoppingTools.priceCaption("购物车 299元",t,true));
         assert ShoppingTools.priceCaption("原价399元",t,false)==null;
         for (String invalid : new String[]{"原价299","原价299元起","满200减20元","不满299元",
-                "299元 399元","99-199元","定金100元尾款300元","运费另付10元","12GB+256GB"})
+                "299元 399元","99-199元起","0-199元","99-99999999元","99元-199","99至￥199","定金100元尾款300元","运费另付10元","12GB+256GB"})
             assert ShoppingTools.priceCaption(invalid,t,true)==null : invalid;
         for (String spec : new String[]{"8GB + 128GB","12G+256G","16gb＋1TB","１２ GB + ２５６ GB","512GB","1T"})
             assert ShoppingTools.capacityOption(spec) : spec;
