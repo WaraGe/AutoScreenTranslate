@@ -56,6 +56,7 @@ grep -q HISTORY_VOICE_OK /tmp/probe
 if [[ "${AST_TABLET:-0}" != 1 ]]; then grep -q HISTORY_SPEECH_TOGGLE_OK /tmp/probe; fi
 grep -q MODEL_RECOVERY_OK /tmp/probe
 grep -q PRICE_RANGE_ROWS_OK /tmp/probe
+grep -q COLOR_DEADLINE_OK /tmp/probe
 grep -q SHOP_CHECKS_OK /tmp/probe
 grep -q UPDATE_ASSET_OK /tmp/probe
 grep -q CAPACITY_ROWS_OK /tmp/probe
