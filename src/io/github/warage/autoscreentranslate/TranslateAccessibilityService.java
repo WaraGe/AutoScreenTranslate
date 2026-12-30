@@ -716,7 +716,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             }
             if (s.isEmpty() || !inArea(block.getBoundingBox(), excludeEdges, invScale, screenH, top)) continue;
             if (containsCjk(s) || (convert && ShoppingTools.looksLikePrice(s)) || ShopSettings.spec(s)
-                    || ShoppingTools.capacityOption(s)
+                    || ShoppingTools.specOption(s)
                     || (glossary && terms.containsKey(ShoppingTools.normalizeKey(s))))
                 blocks.add(new Region(s, block.getBoundingBox()));
         }
