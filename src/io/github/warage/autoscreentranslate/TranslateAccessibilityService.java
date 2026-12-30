@@ -387,19 +387,16 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) checkPasswordSoon();
         }
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            if (currentPackage.contentEquals(pkg)) {
-                // One-shot results are snapshots. Discard them when the target
-                // text changes, without silently starting another capture.
-                if (event.getWindowId() == activeWindow
-                        && !Prefs.enabled(this) && (event.getContentChangeTypes()
-                        & AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT) != 0) cancelScreen();
-                else if (event.getWindowId() == activeWindow && isTargetApp(currentPackage)
-                        && Prefs.enabled(this)
-                        && (event.getContentChangeTypes() == 0 ||
-                            (event.getContentChangeTypes() & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
-                            | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE)) != 0)) {
-                    autoRefresh(Prefs.scrollDelay(this));
-                }
+            if (!currentPackage.contentEquals(pkg) || event.getWindowId() != activeWindow) return;
+            int changes = event.getContentChangeTypes();
+            // Replacing a product card can report only SUBTREE, even if all of
+            // its text changed. A one-shot snapshot must not follow the new card.
+            boolean contentChanged = (changes & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
+                    | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE)) != 0;
+            if (!Prefs.enabled(this)) {
+                if (contentChanged) cancelScreen();
+            } else if ((changes == 0 || contentChanged) && isTargetApp(currentPackage)) {
+                autoRefresh(Prefs.scrollDelay(this));
             }
             return;
         }
