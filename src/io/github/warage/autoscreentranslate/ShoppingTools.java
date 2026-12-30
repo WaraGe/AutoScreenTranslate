@@ -159,19 +159,28 @@ final class ShoppingTools {
         return shortColor(text) && !"颜色".equals(normalizeKey(text)) && glossary(text) != null;
     }
 
+    // Match whole options only. Do not split prose, identifiers or an OCR
+    // line ending in a dangling "+" away from its continuation.
+    private static final Pattern CAPACITY = Pattern.compile(
+            "(?i)[1-9][0-9]{0,3}\\s*(?:GB?|TB?)(?:\\s*[+＋]\\s*[1-9][0-9]{0,3}\\s*(?:GB?|TB?))?");
+
+    static boolean capacityOption(String line) {
+        return line.length() <= 48 && CAPACITY.matcher(normalize(line).trim()).matches();
+    }
+
     // OCR can group several option buttons into one block. Never pick words
     // out of a sentence or split a wrapped full-block glossary override.
     static boolean splitOptions(String block, java.util.List<String> lines,
-                                Map<String,String> personal, boolean convert) {
-        if (lines.size() < 2 || translateTerm(block, personal) != null) return false;
-        boolean allColors = true, knownColorPresent = false, allRecognized = true;
+                                Map<String,String> personal, boolean convert, boolean glossary) {
+        if (lines.size() < 2 || (glossary && translateTerm(block, personal) != null)) return false;
+        boolean allColors = glossary, knownColorPresent = false, allRecognized = true;
         StringBuilder joined = new StringBuilder();
         for (String line : lines) {
             joined.append(line);
             allColors &= shortColor(line);
             knownColorPresent |= knownColor(line);
-            if (translateTerm(line, personal) == null
-                    && (!convert || priceCaption(line, personal, true) == null)) {
+            if (!capacityOption(line) && (!glossary || translateTerm(line, personal) == null)
+                    && (!convert || priceCaption(line, personal, glossary) == null)) {
                 allRecognized = false;
             }
         }

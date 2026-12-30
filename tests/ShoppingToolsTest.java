@@ -46,13 +46,29 @@ public class ShoppingToolsTest {
         for (String invalid : new String[]{"原价299","原价299元起","满200减20元","不满299元",
                 "299元 399元","99-199元","定金100元尾款300元","运费另付10元","12GB+256GB"})
             assert ShoppingTools.priceCaption(invalid,t,true)==null : invalid;
+        for (String spec : new String[]{"8GB + 128GB","12G+256G","16gb＋1TB","１２ GB + ２５６ GB","512GB","1T"})
+            assert ShoppingTools.capacityOption(spec) : spec;
+        for (String other : new String[]{"8","5G网络","12GB+","8GB/256GB","0GB","12GB+128","12GB 256GB","128GB起","128GB\n256GB"})
+            assert !ShoppingTools.capacityOption(other) : other;
+        java.util.List<String> capacities = java.util.Arrays.asList("8GB+128GB", "12GB+256GB");
+        String both = String.join("\n", capacities);
+        assert ShoppingTools.splitOptions(both, capacities, t, false, false);
+        assert ShoppingTools.splitOptions(both, capacities, t, true, true);
+        assert !ShoppingTools.splitOptions(both, capacities,
+                ShoppingTools.parseTerms("8GB+128GB12GB+256GB=두 구성"), true, true);
+        assert ShoppingTools.splitOptions("黑色\n128GB", java.util.Arrays.asList("黑色","128GB"), t, false, true);
+        assert !ShoppingTools.splitOptions("黑色\n128GB", java.util.Arrays.asList("黑色","128GB"), t, true, false);
+        assert !ShoppingTools.splitOptions("红色\n黑色", java.util.Arrays.asList("红色","黑色"), t, true, false);
+        assert ShoppingTools.splitOptions("128GB\n299元", java.util.Arrays.asList("128GB","299元"), t, true, false);
+        assert !ShoppingTools.splitOptions("128GB\n299元", java.util.Arrays.asList("128GB","299元"), t, false, true);
+        assert !ShoppingTools.splitOptions("8GB+\n128GB", java.util.Arrays.asList("8GB+","128GB"), t, true, true);
         java.util.List<String> offers = java.util.Arrays.asList("原价399元","到手价299元");
         String offerBlock = "原价399元\n到手价299元";
-        assert ShoppingTools.splitOptions(offerBlock,offers,t,true);
-        assert !ShoppingTools.splitOptions(offerBlock,offers,t,false);
-        assert !ShoppingTools.splitOptions(offerBlock,offers,ShoppingTools.parseTerms("原价399元到手价299元=할인"),true);
-        assert ShoppingTools.splitOptions("299元\n399元",java.util.Arrays.asList("299元","399元"),t,true);
-        assert !ShoppingTools.splitOptions("299元\n399元起",java.util.Arrays.asList("299元","399元起"),t,true);
+        assert ShoppingTools.splitOptions(offerBlock,offers,t,true, true);
+        assert !ShoppingTools.splitOptions(offerBlock,offers,t,false, true);
+        assert !ShoppingTools.splitOptions(offerBlock,offers,ShoppingTools.parseTerms("原价399元到手价299元=할인"),true, true);
+        assert ShoppingTools.splitOptions("299元\n399元",java.util.Arrays.asList("299元","399元"),t,true, true);
+        assert !ShoppingTools.splitOptions("299元\n399元起",java.util.Arrays.asList("299元","399元起"),t,true, true);
         assert "카트".equals(ShoppingTools.translateTerm("购 物车",t));
         assert "펜".equals(ShoppingTools.translateTerm("笔",t));
         assert "미개봉".equals(ShoppingTools.translateTerm("未拆封",t));
@@ -68,22 +84,22 @@ public class ShoppingToolsTest {
         assert "검정".equals(ShoppingTools.translateTerm("黑 色",t));
         assert "빨강".equals(ShoppingTools.translateTerm("红色",t));
         java.util.List<String> colors = java.util.Arrays.asList("红色","黑色");
-        assert ShoppingTools.splitOptions("红色\n黑色", colors, t, false);
-        assert ShoppingTools.splitOptions("购物车\n￥２９９", java.util.Arrays.asList("购物车","￥２９９"), t, true);
-        assert !ShoppingTools.splitOptions("购物车\n￥２９９", java.util.Arrays.asList("购物车","￥２９９"), t, false);
-        assert !ShoppingTools.splitOptions("购物车\n满200减20元", java.util.Arrays.asList("购物车","满200减20元"), t, true);
-        assert !ShoppingTools.splitOptions("红色\n黑色套装", java.util.Arrays.asList("红色","黑色套装"), t, true);
-        assert !ShoppingTools.splitOptions("红色\n黑色套装", colors, t, true);
-        assert !ShoppingTools.splitOptions("不\n含笔", java.util.Arrays.asList("不","含笔"), t, true);
-        assert !ShoppingTools.splitOptions("红色\n黑色", colors, ShoppingTools.parseTerms("红色黑色=두 가지 색상"), true);
-        assert ShoppingTools.splitOptions("红色\n果色", java.util.Arrays.asList("红色","果色"), t, true);
-        assert !ShoppingTools.splitOptions("红色\n果色套装", java.util.Arrays.asList("红色","果色套装"), t, true);
+        assert ShoppingTools.splitOptions("红色\n黑色", colors, t, false, true);
+        assert ShoppingTools.splitOptions("购物车\n￥２９９", java.util.Arrays.asList("购物车","￥２９９"), t, true, true);
+        assert !ShoppingTools.splitOptions("购物车\n￥２９９", java.util.Arrays.asList("购物车","￥２９９"), t, false, true);
+        assert !ShoppingTools.splitOptions("购物车\n满200减20元", java.util.Arrays.asList("购物车","满200减20元"), t, true, true);
+        assert !ShoppingTools.splitOptions("红色\n黑色套装", java.util.Arrays.asList("红色","黑色套装"), t, true, true);
+        assert !ShoppingTools.splitOptions("红色\n黑色套装", colors, t, true, true);
+        assert !ShoppingTools.splitOptions("不\n含笔", java.util.Arrays.asList("不","含笔"), t, true, true);
+        assert !ShoppingTools.splitOptions("红色\n黑色", colors, ShoppingTools.parseTerms("红色黑色=두 가지 색상"), true, true);
+        assert ShoppingTools.splitOptions("红色\n果色", java.util.Arrays.asList("红色","果色"), t, true, true);
+        assert !ShoppingTools.splitOptions("红色\n果色套装", java.util.Arrays.asList("红色","果色套装"), t, true, true);
         assert ShoppingTools.shortColor("果 色");
         assert !ShoppingTools.knownColor("果色");
         assert !ShoppingTools.knownColor("颜色");
         assert !ShoppingTools.knownColor("黑色外套");
         assert ShoppingTools.knownColor("黑 色");
-        assert ShoppingTools.splitOptions("笔\n黑色", java.util.Arrays.asList("笔","黑色"), t, true);
+        assert ShoppingTools.splitOptions("笔\n黑色", java.util.Arrays.asList("笔","黑色"), t, true, true);
         assert "장바구니".equals(ShoppingTools.glossary("购 物 车"));
     }
 }

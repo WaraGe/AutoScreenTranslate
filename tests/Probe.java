@@ -209,6 +209,16 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Stale manual result after option change");
         }
     }
+    void selectCapacity(String value) {
+        visible = new StringBuilder();
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            AccessibilityNodeInfo n = lookup(window.getRoot(), value);
+            if (n == null || !"android.widget.CheckBox".contentEquals(n.getClassName())
+                    || !"io.github.warage.autoscreentranslate".contentEquals(n.getPackageName())) continue;
+            if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+        }
+        throw new AssertionError("Missing capacity option " + value + " in " + visible);
+    }
     int countOptions(AccessibilityNodeInfo node) {
         if (node == null) return 0;
         int count = "android.widget.CheckBox".contentEquals(String.valueOf(node.getClassName()))
@@ -699,6 +709,24 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Price captions missing from comparison rows: " + visible);
             tap("닫기",false);
             report.putString("offers", "OFFER_ROWS_OK");
+            // A capacity-only screen has comparison choices without translation labels.
+            runOnMainSync(() -> {
+                android.widget.TextView options = Changing.option.get();
+                options.setTextSize(40);
+                options.setText("128GB\n256GB");
+            });
+            SystemClock.sleep(1500);
+            tap("译→한 OFF",true);
+            tap("비교",false);
+            find("비교 항목 선택");
+            int capacityRows = 0;
+            for (AccessibilityWindowInfo w : ui.getWindows()) capacityRows += countOptions(w.getRoot());
+            if (capacityRows != 2) throw new AssertionError("Expected two capacities, got " + capacityRows);
+            selectCapacity("128");
+            selectCapacity("256");
+            find("비교 항목 선택 · 2/4");
+            tap("닫기",false);
+            report.putString("capacities", "CAPACITY_ROWS_OK");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Single");

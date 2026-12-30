@@ -591,14 +591,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
             if (blocks.size() >= MAX_BLOCKS) break;
             String s = block.getText().trim();
             List<Text.Line> lines = block.getLines();
-            if (glossary && lines.size() > 1 && lines.size() <= MAX_BLOCKS - blocks.size()) {
+            if (lines.size() > 1 && lines.size() <= MAX_BLOCKS - blocks.size()) {
                 List<String> parts = new ArrayList<>(lines.size());
                 for (Text.Line line : lines) {
                     Rect bounds = line.getBoundingBox();
                     if (bounds == null || bounds.isEmpty()) break;
                     parts.add(line.getText().trim());
                 }
-                if (parts.size() == lines.size() && ShoppingTools.splitOptions(s, parts, terms, convert)) {
+                if (parts.size() == lines.size() && ShoppingTools.splitOptions(s, parts, terms, convert, glossary)) {
                     for (int i = 0; i < lines.size(); i++) {
                         Rect bounds = lines.get(i).getBoundingBox();
                         if (inArea(bounds, excludeEdges, invScale, screenH, top))
@@ -609,6 +609,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             }
             if (s.isEmpty() || !inArea(block.getBoundingBox(), excludeEdges, invScale, screenH, top)) continue;
             if (containsCjk(s) || (convert && ShoppingTools.looksLikePrice(s)) || ShopSettings.spec(s)
+                    || ShoppingTools.capacityOption(s)
                     || (glossary && terms.containsKey(ShoppingTools.normalizeKey(s))))
                 blocks.add(new Region(s, block.getBoundingBox()));
         }
@@ -745,7 +746,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 compare.setVisibility(rows.isEmpty() ? View.GONE : View.VISIBLE);
             }
             HistoryStore.addBatch(this, history);
-            if (!modelReady && labels.isEmpty()) {
+            if (!modelReady && rows.isEmpty()) {
                 Toast.makeText(this, "번역 모델을 확인한 뒤 다시 시도하세요", Toast.LENGTH_SHORT).show();
             }
         }
