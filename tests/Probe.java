@@ -332,6 +332,13 @@ public class Probe extends Instrumentation {
             events.append(value == null ? "first" : value);
             if (value == null) fallback.countDown();
         };
+        java.lang.reflect.Method timeout = type.getDeclaredMethod("timeout", String.class, long.class);
+        timeout.setAccessible(true);
+        if ((long) timeout.invoke(null, null, 6000L) != 3500L
+                || (long) timeout.invoke(null, "100至120厅", 500L) != 3500L
+                || (long) timeout.invoke(null, "100至120厅", 4300L) != 4800L
+                || (long) timeout.invoke(null, "100至120厅", 9300L) != 5500L)
+            throw new AssertionError("Manual weight deadline outside budget");
         // A useful correction arriving after the old 1.2s cutoff must win.
         Object delayed = ctor.newInstance(handler, receive);
         handler.postDelayed(() -> ((java.util.function.Consumer<String>) delayed).accept("蓝色"), 2000L);

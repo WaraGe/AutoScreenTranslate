@@ -607,6 +607,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             return;
         }
         try {
+            long started = android.os.SystemClock.uptimeMillis();
             recognizer.process(InputImage.fromBitmap(input, 0)).addOnCompleteListener(task -> {
                 List<Region> blocks;
                 Bitmap tile = null;
@@ -640,7 +641,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
                         if (index >= 0) tile = CaptureBitmap.colorTile(input, blocks.get(index).bounds);
                     }
                 } finally { input.recycle(); }
-                if (tile != null) recheckOption(r, blocks, index, tile, invScale, left, top);
+                if (tile != null) recheckOption(r, blocks, index, tile, invScale, left, top,
+                        android.os.SystemClock.uptimeMillis() - started);
                 else translateBlocks(r, blocks, invScale, left, top);
             });
         } catch (RuntimeException | OutOfMemoryError e) {
@@ -737,7 +739,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private void recheckOption(CaptureQueue.Request request, List<Region> blocks, int index,
-                              Bitmap tile, float invScale, int left, int top) {
+                              Bitmap tile, float invScale, int left, int top, long firstPassMs) {
         // The main OCR result is ready. A slow refinement must not discard it
         // at the original capture deadline or delay a newer screen.
         handler.removeCallbacksAndMessages(request);
@@ -752,7 +754,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 blocks.add(original.peer.bounds.top < original.retry.bounds.top ? index : index + 1, original.peer);
             }
             translateBlocks(request, blocks, invScale, left, top);
-        }, original.retry == null ? null : original.retry.text);
+        }, original.retry == null ? null : original.retry.text, firstPassMs);
         colorRecheck = check;
         try {
             recognizer.process(InputImage.fromBitmap(tile, 0)).addOnCompleteListener(task -> {
