@@ -28,7 +28,7 @@ final class UpdateChecker {
             "https://api.github.com/repos/WaraGe/AutoScreenTranslate/releases/latest";
     private static final String KEY_LAST_CHECK = "update_last_check";
     private static final String KEY_LAST_ATTEMPT = "update_last_attempt";
-    static final String CURRENT_VERSION = "0.2.27";
+    static final String CURRENT_VERSION = "0.2.28";
 
     private UpdateChecker() {}
 
@@ -55,41 +55,19 @@ final class UpdateChecker {
                     while ((line = r.readLine()) != null) sb.append(line);
                 }
                 JSONObject json = new JSONObject(sb.toString());
-                String tag = json.optString("tag_name", "").replaceFirst("^v", "");
-                String pageUrl = json.optString("html_url", "");
-                String apkUrl = "";
-                JSONArray assets = json.optJSONArray("assets");
-                if (assets != null) {
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject a = assets.optJSONObject(i);
-                        if (a != null && a.optString("name", "").endsWith(".apk")) {
-                            apkUrl = a.optString("browser_download_url", "");
-                            break;
-                        }
-                    }
-                }
-                if (!tag.matches("\\d+\\.\\d+\\.\\d+")
-                        || !pageUrl.startsWith("https://github.com/WaraGe/AutoScreenTranslate/")) {
-                    throw new Exception("invalid response");
-                }
-                if (!apkUrl.isEmpty()
-                        && !apkUrl.startsWith("https://github.com/WaraGe/AutoScreenTranslate/")) {
-                    apkUrl = "";
-                }
-                final String download = apkUrl.isEmpty() ? pageUrl : apkUrl;
                 android.os.Handler main =
                         new android.os.Handler(android.os.Looper.getMainLooper());
-                // The original debug releases reused these version numbers.
-                boolean stable = json.optString("body", "").contains("AST-SIGNER: 76822943f6c61c19bb0e6e0e657f924f86fb20b51681de451a116115f5fa58f6");
-                if (!stable) {
+                UpdateRelease release = availableRelease(json);
+                if (release == null) {
+                    // A partial upload should use the short retry interval, not the daily cache.
                     if (manual) main.post(() -> Toast.makeText(ctx,
-                            "서명 정보가 없는 릴리즈입니다. GitHub에서 직접 확인하세요",
+                            "정식 업데이트 파일을 확인할 수 없습니다. 잠시 후 다시 확인하세요",
                             Toast.LENGTH_LONG).show());
                     return;
                 }
                 prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply();
-                if (isNewer(tag, CURRENT_VERSION)) {
-                    main.post(() -> showDialog(ctx, tag, download, pageUrl));
+                if (release.newerThan(CURRENT_VERSION)) {
+                    main.post(() -> showDialog(ctx, release.version, release.download, release.page));
                 } else if (manual) {
                     main.post(() -> Toast.makeText(ctx,
                             "최신 버전입니다 (v" + CURRENT_VERSION + ")",
@@ -123,15 +101,26 @@ final class UpdateChecker {
     private static void open(Context ctx, String url) {
         try {
             ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+            Toast.makeText(ctx, "링크를 열 수 없습니다. 브라우저 설정을 확인하세요", Toast.LENGTH_LONG).show();
+        }
     }
 
-    static boolean isNewer(String remote, String current) {
-        String[] r = remote.split("\\."), c = current.split("\\.");
-        for (int i = 0; i < 3; i++) {
-            int rv = Integer.parseInt(r[i]), cv = Integer.parseInt(c[i]);
-            if (rv != cv) return rv > cv;
+    static UpdateRelease availableRelease(JSONObject json) {
+        if (json.optBoolean("draft") || json.optBoolean("prerelease")
+                || !UpdateRelease.hasMarker(json.optString("body", ""))) return null;
+        UpdateRelease release = UpdateRelease.parse(
+                json.optString("tag_name", ""), json.optString("html_url", ""));
+        JSONArray assets = json.optJSONArray("assets");
+        if (release == null || assets == null) return null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset != null && "uploaded".equals(asset.optString("state"))
+                    && asset.optLong("size", 0) > 0
+                    && release.matches(asset.optString("name"), asset.optString("browser_download_url"))) {
+                return release;
+            }
         }
-        return false;
+        return null;
     }
 }

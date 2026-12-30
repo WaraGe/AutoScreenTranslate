@@ -5,11 +5,11 @@
 #   -> zipalign -> apksigner (fixed release certificate)
 # Requires: JDK 17, Android SDK platform 35 + build-tools 35.0.0,
 # python3 + Pillow (icon generation; icons are text source, not committed PNGs).
-# Env: ANDROID_HOME (required), JAVA_HOME (optional), VERSION (default 0.2.27)
+# Env: ANDROID_HOME (required), JAVA_HOME (optional), VERSION (default 0.2.28)
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${VERSION:-0.2.27}"
+VERSION="${VERSION:-0.2.28}"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME}}"
 TOOLS="$SDK/build-tools/35.0.0"
 ANDROID_JAR="$SDK/platforms/android-35/android.jar"
@@ -28,6 +28,7 @@ mkdir -p "$WORK"/{classes,dex,gen,libs,assets,merged-res}
     src/io/github/warage/autoscreentranslate/CaptureQueue.java src/io/github/warage/autoscreentranslate/TranslationDispatch.java tests/CaptureQueueTest.java \
     src/io/github/warage/autoscreentranslate/ShopSettings.java tests/ShopSettingsTest.java \
     src/io/github/warage/autoscreentranslate/ShoppingTools.java tests/ShoppingToolsTest.java \
+    src/io/github/warage/autoscreentranslate/UpdateRelease.java \
     src/io/github/warage/autoscreentranslate/UpdateSchedule.java tests/UpdateScheduleTest.java \
     src/io/github/warage/autoscreentranslate/ModelRefresh.java tests/ModelRefreshTest.java \
     src/io/github/warage/autoscreentranslate/DockPosition.java tests/DockPositionTest.java
