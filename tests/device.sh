@@ -68,6 +68,7 @@ grep -q COLOR_DEADLINE_OK /tmp/probe
 grep -q SHOP_CHECKS_OK /tmp/probe
 grep -q UPDATE_ASSET_OK /tmp/probe
 grep -q CAPACITY_ROWS_OK /tmp/probe
+grep -q SPEC_ROWS_OK /tmp/probe
 grep -q REVEALED_PASSWORD_OK /tmp/probe
 grep -q LABEL_FIT_OK /tmp/probe
 grep -q DOCK_RELEASE_OK /tmp/probe

@@ -181,8 +181,17 @@ final class ShoppingTools {
     private static final Pattern CAPACITY = Pattern.compile(
             "(?i)[1-9][0-9]{0,3}\\s*(?:GB?|TB?)(?:\\s*[+＋]\\s*[1-9][0-9]{0,3}\\s*(?:GB?|TB?))?");
 
-    static boolean capacityOption(String line) {
-        return line.length() <= 48 && CAPACITY.matcher(normalize(line).trim()).matches();
+    static boolean specOption(String line) {
+        if (line.length() > 48 || line.indexOf('\n') >= 0 || line.indexOf('\r') >= 0) return false;
+        // Fold full-width unit letters for matching only. Keep the OCR text for display.
+        StringBuilder value = new StringBuilder(normalize(line).trim());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if ((c >= 'Ａ' && c <= 'Ｚ') || (c >= 'ａ' && c <= 'ｚ'))
+                value.setCharAt(i, (char) (c - 'Ａ' + 'A'));
+        }
+        String option = value.toString();
+        return CAPACITY.matcher(option).matches() || ShopSettings.measureOption(option);
     }
 
     // OCR can group several option buttons into one block. Never pick words
@@ -196,7 +205,7 @@ final class ShoppingTools {
             joined.append(line);
             allColors &= shortColor(line);
             knownColorPresent |= knownColor(line);
-            if (!capacityOption(line) && (!glossary || translateTerm(line, personal) == null)
+            if (!specOption(line) && (!glossary || translateTerm(line, personal) == null)
                     && (!convert || (priceCaption(line, personal, glossary) == null
                             && unitOption(line) == null))) {
                 allRecognized = false;

@@ -103,9 +103,24 @@ public class ShoppingToolsTest {
                 "299元 399元","99-199元起","0-199元","99-99999999元","99元-199","99至￥199","定金100元尾款300元","运费另付10元","12GB+256GB"})
             assert ShoppingTools.priceCaption(invalid,t,true)==null : invalid;
         for (String spec : new String[]{"8GB + 128GB","12G+256G","16gb＋1TB","１２ GB + ２５６ GB","512GB","1T"})
-            assert ShoppingTools.capacityOption(spec) : spec;
+            assert ShoppingTools.specOption(spec) : spec;
         for (String other : new String[]{"8","5G网络","12GB+","8GB/256GB","0GB","12GB+128","12GB 256GB","128GB起","128GB\n256GB"})
-            assert !ShoppingTools.capacityOption(other) : other;
+            assert !ShoppingTools.specOption(other) : other;
+        for (String pair : new String[]{"120Hz\n144Hz", "65W\n100W", "5000mAh\n10,000 mAh",
+                "８０Ｗ\n１２０Ｗ", "０．５Ｌ\n750ml", "10.5 cm\n120 mm", "１２８ＧＢ\n２５６ＧＢ",
+                "2kg\n3kg", "50Wh\n70Wh", "512MB\n1GB"}) {
+            java.util.List<String> lines = java.util.Arrays.asList(pair.split("\n"));
+            assert ShoppingTools.splitOptions(pair, lines, t, false, false) : pair;
+            assert ShoppingTools.splitOptions(pair, lines, t, true, true) : pair;
+        }
+        assert !ShoppingTools.splitOptions("65W\n100W", java.util.Arrays.asList("65W","100W"),
+                ShoppingTools.parseTerms("65W100W=충전기 세트"), false, true);
+        for (String other : new String[]{"65W+", "支持65W", "120Hz模式", "0W", "0.00 L",
+                "65\nW", "1,2kg", "A65W", "50-60kg", "10W/20W", "1.2.3L"}) {
+            assert !ShoppingTools.specOption(other) : other;
+            assert !ShoppingTools.splitOptions(other + "\n100W", java.util.Arrays.asList(other,"100W"),
+                    t, false, false) : other;
+        }
         java.util.List<String> capacities = java.util.Arrays.asList("8GB+128GB", "12GB+256GB");
         String both = String.join("\n", capacities);
         assert ShoppingTools.splitOptions(both, capacities, t, false, false);

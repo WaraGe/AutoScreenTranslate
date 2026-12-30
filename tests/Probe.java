@@ -417,7 +417,7 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Stale manual result after option change");
         }
     }
-    void selectCapacity(String value) {
+    void selectSpec(String value) {
         visible = new StringBuilder();
         for (AccessibilityWindowInfo window : ui.getWindows()) {
             AccessibilityNodeInfo n = lookup(window.getRoot(), value);
@@ -425,7 +425,7 @@ public class Probe extends Instrumentation {
                     || !"io.github.warage.autoscreentranslate".contentEquals(n.getPackageName())) continue;
             if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
         }
-        throw new AssertionError("Missing capacity option " + value + " in " + visible);
+        throw new AssertionError("Missing spec option " + value + " in " + visible);
     }
     int countOptions(AccessibilityNodeInfo node) {
         if (node == null) return 0;
@@ -1021,11 +1021,24 @@ public class Probe extends Instrumentation {
             int capacityRows = 0;
             for (AccessibilityWindowInfo w : ui.getWindows()) capacityRows += countOptions(w.getRoot());
             if (capacityRows != 2) throw new AssertionError("Expected two capacities, got " + capacityRows);
-            selectCapacity("128");
-            selectCapacity("256");
+            selectSpec("128");
+            selectSpec("256");
             find("비교 항목 선택 · 2/4");
             tap("닫기",false);
             report.putString("capacities", "CAPACITY_ROWS_OK");
+            runOnMainSync(() -> Changing.option.get().setText("65W\n100W"));
+            SystemClock.sleep(1500);
+            tap("译→한 OFF",true);
+            tap("비교",false);
+            find("비교 항목 선택");
+            int specRows = 0;
+            for (AccessibilityWindowInfo w : ui.getWindows()) specRows += countOptions(w.getRoot());
+            if (specRows != 2) throw new AssertionError("Expected two power options, got " + specRows);
+            selectSpec("65");
+            selectSpec("100");
+            find("비교 항목 선택 · 2/4");
+            tap("닫기",false);
+            report.putString("specRows", "SPEC_ROWS_OK");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Single");
