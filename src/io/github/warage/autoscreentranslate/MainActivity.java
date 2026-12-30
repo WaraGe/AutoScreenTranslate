@@ -55,9 +55,12 @@ public class MainActivity extends Activity {
         speech = new HistorySpeech(this);
         if (savedInstanceState != null) {
             index = savedInstanceState.getInt("tab");
+            favoritesOnly = savedInstanceState.getBoolean("favoritesOnly", false);
             int[] old = savedInstanceState.getIntArray("scroll");
             if(old != null) offsets = old;
         }
+        Object retained = getLastNonConfigurationInstance();
+        if (index == 1 && retained instanceof TermsDraft) pendingDraft = (TermsDraft) retained;
         UpdateChecker.check(this, false);
     }
 
@@ -65,6 +68,10 @@ public class MainActivity extends Activity {
         super.onResume();
         TranslateAccessibilityService.menuResumed(true);
         buildUi();
+        if (pendingDraft != null) {
+            editTerms(pendingDraft);
+            pendingDraft = null;
+        }
     }
 
     @Override protected void onPause() {
@@ -128,6 +135,7 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(out);
         if (currentScroll != null) offsets[index] = currentScroll.getScrollY();
         out.putInt("tab",index);
+        out.putBoolean("favoritesOnly", favoritesOnly);
         out.putIntArray("scroll",offsets);
     }
 
@@ -297,7 +305,7 @@ public class MainActivity extends Activity {
             root.addView(title("쇼핑 용어집"));
             root.addView(featureSwitch("쇼핑 용어집 (쿠폰·미개봉·펜 포함 여부 등 즉시 번역)",
                     Prefs.KEY_GLOSSARY, true));
-            Button editor = button("개인 용어집 편집", this::editTerms);
+            Button editor = button("개인 용어집 편집", () -> editTerms(null));
             primary(editor);
             root.addView(editor);
         }
@@ -590,7 +598,29 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void editTerms() {
+    // Only hand plain text and selection to the next Activity in this process.
+    // Never put an unsaved private glossary into the saved-state Bundle or preferences.
+    private static final class TermsDraft {
+        final String text;
+        final int start, end;
+        TermsDraft(EditText input) {
+            text = input.getText().toString();
+            start = input.getSelectionStart();
+            end = input.getSelectionEnd();
+        }
+    }
+
+    private TermsDraft pendingDraft;
+    private android.app.AlertDialog termsDialog;
+    private EditText termsInput;
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        if (termsDialog != null && termsDialog.isShowing()) return new TermsDraft(termsInput);
+        return pendingDraft;
+    }
+
+    private void editTerms(TermsDraft draft) {
+        if (termsDialog != null && termsDialog.isShowing()) return;
         EditText input = new EditText(this);
         input.setHint("购物车=장바구니\n官方标配=기본 구성");
         input.setMinLines(4);
@@ -602,11 +632,22 @@ public class MainActivity extends Activity {
         input.setImeOptions(input.getImeOptions() |
                 android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
-        input.setText(Prefs.of(this).getString(ShoppingTools.CUSTOM, ""));
+        input.setSaveEnabled(false);
+        input.setText(draft == null ? Prefs.of(this).getString(ShoppingTools.CUSTOM, "") : draft.text);
+        if (draft != null && draft.start >= 0 && draft.end >= 0)
+            input.setSelection(Math.min(draft.start, input.length()), Math.min(draft.end, input.length()));
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("개인 용어집")
                 .setMessage("한 줄에 중국어=한국어 한 쌍씩 최대 100개를 입력하세요. 쇼핑 용어집을 켜면 일치하는 문구에 먼저 적용됩니다. 이 기기에만 저장됩니다.")
                 .setView(input).setNegativeButton("취소", null).setPositiveButton("저장", null).create();
+        termsDialog = dialog;
+        termsInput = input;
+        dialog.setOnDismissListener(closed -> {
+            if (termsDialog == closed) {
+                termsDialog = null;
+                termsInput = null;
+            }
+        });
         showPrivateDialog(dialog);
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String raw = input.getText().toString().trim();
@@ -689,6 +730,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (termsDialog != null) termsDialog.dismiss();
         cancelStatusCheck();
         if (download != null) {
             download.cancel();

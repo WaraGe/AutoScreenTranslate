@@ -114,6 +114,46 @@ public class Probe extends Instrumentation {
         throw new AssertionError("Expected " + expected + " secure app windows, found " + count);
     }
 
+    private void rotateMenu(boolean landscape) {
+        ui.setRotation(landscape ? UiAutomation.ROTATION_FREEZE_90 : UiAutomation.ROTATION_FREEZE_0);
+        android.graphics.Point screen = new android.graphics.Point();
+        for (int attempt = 0; attempt < 20; attempt++) {
+            SystemClock.sleep(300);
+            ((android.view.WindowManager)getContext().getSystemService(android.content.Context.WINDOW_SERVICE))
+                    .getDefaultDisplay().getRealSize(screen);
+            if ((screen.x > screen.y) == landscape) {
+                SystemClock.sleep(1200);
+                return;
+            }
+        }
+        throw new AssertionError("Menu did not rotate: " + screen);
+    }
+
+    private void checkGlossaryRotation() throws Exception {
+        tap("개인 용어집 편집", false);
+        find("한 줄에 중국어");
+        String draft = "颜色=색상\n平板=태블릿";
+        Bundle input = new Bundle();
+        input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, draft);
+        if (!find("<editable>").performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input))
+            throw new AssertionError("Could not enter glossary draft");
+        for (boolean landscape : new boolean[]{!tablet, tablet}) {
+            rotateMenu(landscape);
+            checkPrivateWindows(1);
+            if (!find("=" + draft).isEditable()) throw new AssertionError("Lost editable draft");
+        }
+        tap("취소",false);
+        checkPrivateWindows(0);
+        tap("개인 용어집 편집", false);
+        find("한 줄에 중국어");
+        checkPrivateWindows(1);
+        visible = new StringBuilder();
+        if (lookup(ui.getRootInActiveWindow(), "=" + draft) != null)
+            throw new AssertionError("Cancelled glossary draft was retained");
+        tap("취소",false);
+        checkPrivateWindows(0);
+    }
+
     void shell(String cmd) throws Exception {
         try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(cmd))){
             while(in.read()!=-1) {}
@@ -700,6 +740,8 @@ public class Probe extends Instrumentation {
             find("쇼핑 도구");
             SystemClock.sleep(450);
             shell("screencap -p /sdcard/shopping.png");
+            checkGlossaryRotation();
+            report.putString("glossaryRotation", "GLOSSARY_ROTATION_OK");
             tap("=기록",false);
             find("저장 및 읽기");
             SystemClock.sleep(450);
@@ -1276,6 +1318,20 @@ public class Probe extends Instrumentation {
                     throw new AssertionError("Old rate remained in the history list");
                 find("장바구니");
                 report.putString("historyRate", "HISTORY_RATE_OK");
+                tap("즐겨찾기만 보기",false);
+                find("즐겨찾기가 없어요");
+                rotateMenu(true);
+                checkPrivateWindows(0);
+                rotateMenu(false);
+                find("전체 기록 보기");
+                find("즐겨찾기가 없어요");
+                visible = new StringBuilder();
+                if (lookup(ui.getRootInActiveWindow(), "장바구니") != null)
+                    throw new AssertionError("Unfiltered history appeared after rotation");
+                tap("전체 기록 보기",false);
+                find("장바구니");
+                checkPrivateWindows(1);
+                report.putString("filterRotation", "HISTORY_FILTER_ROTATION_OK");
                 AccessibilityNodeInfo listen = find("=듣기");
                 if (!String.valueOf(listen.getContentDescription()).endsWith("번째 번역 듣기"))
                     throw new AssertionError("Missing row-specific listen action");

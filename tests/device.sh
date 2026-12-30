@@ -52,12 +52,14 @@ adb shell pidof "$pkg"
 adb shell am instrument -w -e tablet "${AST_TABLET:-0}" test.ast.fixture/.Probe | tee /tmp/probe
 mkdir -p previews
 for page in home shopping history settings; do adb pull "/sdcard/$page.png" previews/ || true; done
+grep -q GLOSSARY_ROTATION_OK /tmp/probe
 grep -q HISTORY_VOICE_OK /tmp/probe
 grep -q HISTORY_REFRESH_OK /tmp/probe
 if [[ "${AST_TABLET:-0}" != 1 ]]; then
     grep -q HISTORY_SPEECH_TOGGLE_OK /tmp/probe
     grep -q PRIVATE_WINDOWS_OK /tmp/probe
     grep -q HISTORY_RATE_OK /tmp/probe
+    grep -q HISTORY_FILTER_ROTATION_OK /tmp/probe
 fi
 grep -q PASSWORD_RESET_OK /tmp/probe
 grep -q OVERLAY_RESET_OK /tmp/probe
