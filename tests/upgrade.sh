@@ -12,7 +12,9 @@ bash tests/fixture.sh
 adb shell am instrument -w -e upgradeMode seed test.ast.fixture/.Probe | tee /tmp/seed-settings
 grep -q UPGRADE_SETTINGS_OK /tmp/seed-settings
 adb install --no-incremental -r AutoScreenTranslate-*.apk
-adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | grep 'Status: ok'
+# Launch the explicit alias verified by the fixture, as a home screen does.
+# A package-only start requires CATEGORY_DEFAULT, absent from launcher filters.
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/.LauncherAlt1" | grep 'Status: ok'
 adb shell am instrument -w -e upgradeMode verify test.ast.fixture/.Probe | tee /tmp/verify-settings
 grep -q UPGRADE_SETTINGS_OK /tmp/verify-settings
 grep -q LAUNCHER_UPGRADE_OK /tmp/verify-settings
