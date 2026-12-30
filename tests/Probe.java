@@ -918,6 +918,38 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(1600);
             assertManualResultCleared();
             report.putString("manual", "MANUAL_OPTION_RESET_OK");
+            // Replace the whole product view, with no click, scroll or setText
+            // on the attached node. Only the next manual tap may translate it.
+            tap("译→한 OFF",true);
+            tap("비교",false);
+            find("红   ·   빨강");
+            runOnMainSync(() -> {
+                android.widget.TextView old = Changing.option.get();
+                android.view.ViewGroup parent = (android.view.ViewGroup) old.getParent();
+                android.widget.TextView next = new android.widget.TextView(old.getContext());
+                next.setGravity(android.view.Gravity.CENTER);
+                next.setTextSize(60);
+                next.setTextColor(0xff111111);
+                next.setBackgroundColor(0xffffffff);
+                next.setText("黑");
+                android.view.ViewGroup.LayoutParams params = old.getLayoutParams();
+                parent.removeView(old);
+                parent.addView(next, params);
+                Changing.option = new java.lang.ref.WeakReference<>(next);
+            });
+            find("=黑");
+            SystemClock.sleep(1800);
+            assertManualResultCleared();
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo w : ui.getWindows()) {
+                if (countOptions(w.getRoot()) != 0 || lookup(w.getRoot(), "비교 항목 선택") != null)
+                    throw new AssertionError("Old comparison survived product replacement");
+            }
+            tap("译→한 OFF",true);
+            tap("비교",false);
+            find("黑   ·   검정");
+            tap("닫기",false);
+            report.putString("manualSubtree", "MANUAL_SUBTREE_RESET_OK");
             // Closely spaced options must be selectable independently even
             // when the recognizer returns a single multi-line text block.
             for (int colorSize : new int[]{60, 42}) {
