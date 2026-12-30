@@ -844,6 +844,29 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Price captions missing from comparison rows: " + visible);
             tap("닫기",false);
             report.putString("offers", "OFFER_ROWS_OK");
+            // Both endpoints must stay with the correct caption, even when OCR
+            // merges these two adjacent offers into a single text block.
+            runOnMainSync(() -> {
+                android.widget.TextView options = Changing.option.get();
+                options.setTextSize(34);
+                options.setText("原价399至499元\n到手价299至399元");
+            });
+            SystemClock.sleep(1500);
+            tap("译→한 OFF",true);
+            find("원문");
+            tap("비교",false);
+            find("비교 항목 선택");
+            int rangeRows = 0;
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo w : ui.getWindows()) {
+                rangeRows += countOptions(w.getRoot());
+                lookup(w.getRoot(), "=<scan>");
+            }
+            if (rangeRows != 2 || visible.indexOf("정가 ≈75,810~94,810원") < 0
+                    || visible.indexOf("실구매가 ≈56,810~75,810원") < 0)
+                throw new AssertionError("Missing range or wrong caption in comparison: " + visible);
+            tap("닫기",false);
+            report.putString("priceRanges", "PRICE_RANGE_ROWS_OK");
             // A capacity-only screen has comparison choices without translation labels.
             runOnMainSync(() -> {
                 android.widget.TextView options = Changing.option.get();

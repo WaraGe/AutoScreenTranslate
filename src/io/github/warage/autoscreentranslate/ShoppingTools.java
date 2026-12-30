@@ -129,11 +129,24 @@ final class ShoppingTools {
     private static final String SUFFIX = "(?:元|(?i:RMB|CNY)|人民币|块钱)";
     private static final String NUMBER = "((?:[0-9]{1,3}(?:,[0-9]{3})++|[0-9]++)(?:\\.[0-9]{1,2})?)(?![0-9]|[.,][0-9])";
     private static final String AMOUNT = "(" + PREFIX + ")?\\s*" + NUMBER + "\\s*(万)?\\s*(" + SUFFIX + ")?";
+    private static final String SEPARATOR = "[-~～–—至－−]";
     private static final Pattern RANGE = Pattern.compile("(?<![0-9.,])" + AMOUNT
-            + "\\s*[-~～–—至]\\s*" + AMOUNT + "(?![A-Za-z0-9])");
+            + "\\s*" + SEPARATOR + "\\s*" + AMOUNT + "(?![A-Za-z0-9])");
     private static final Pattern PRICE = Pattern.compile("(?<![0-9.,])" + AMOUNT);
 
-    // Only a complete single price (optionally preceded by an exact
+    // If range parsing failed, don't quote just one endpoint as a fixed price.
+    // normalize() limits each gap to a single space.
+    private static final Pattern RANGE_LEFT = Pattern.compile("[0-9.,元万] ?" + SEPARATOR + " ?$");
+    private static final Pattern RANGE_RIGHT = Pattern.compile(" ?" + SEPARATOR + " ?(?:" + PREFIX + " ?)?[0-9.,]");
+
+    // The outer currency markers can apply to both endpoints. A marker
+    // inside the range alone could instead belong to just one number.
+    private static boolean currencyRange(Matcher range) {
+        return range.group(1) != null || range.group(8) != null
+                || (range.group(4) != null && range.group(5) != null);
+    }
+
+    // Only a complete price or range (optionally preceded by an exact
     // shopping term) is safe to render without translating the whole line.
     // Empty caption means price alone. Null retains the ML path for prose.
     static String priceCaption(String src, Map<String,String> personal, boolean glossary) {
@@ -141,7 +154,11 @@ final class ShoppingTools {
         String text = normalize(src).trim();
         Matcher m = PRICE.matcher(text);
         if (!m.find() || m.end() != text.length()
-                || (m.group(1) == null && m.group(4) == null)) return null;
+                || (m.group(1) == null && m.group(4) == null)) {
+            m = RANGE.matcher(text);
+            if (!m.find() || m.end() != text.length() || !currencyRange(m)
+                    || !validAmount(rangeStart(m)) || !validAmount(rangeEnd(m))) return null;
+        }
         if (m.start() == 0) return "";
         if (!glossary) return null;
         String key = text.substring(0, m.start()).trim();
@@ -195,15 +212,34 @@ final class ShoppingTools {
             if (c >= '０' && c <= '９') c = (char) ('0' + c - '０');
             if (c == '，' && i+1 < src.length() && Character.isDigit(src.charAt(i+1))) c = ',';
             if (c == '．') c = '.';
-            if (c == '　' || c == '\u00a0') c = ' ';
+            // OCR may emit long runs of padding. Bound adjacent optional
+            // whitespace matches without joining separate numbers.
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
+                if (s.length() > 0 && s.charAt(s.length() - 1) == ' ') continue;
+                c = ' ';
+            }
             s.append(c);
         }
         return s.toString();
     }
 
-    private static String won(String num, boolean wan, float rate) {
-        double cny = parseNum(num) * (wan ? 10000 : 1);
-        if (!(cny > 0 && cny <= 10000000 && rate > 0 && rate < 100000)) return null;
+    private static double rangeStart(Matcher range) {
+        double value = parseNum(range.group(2));
+        boolean sharedWan = range.group(7) != null && range.group(4) == null
+                && range.group(5) == null && value <= parseNum(range.group(6));
+        return value * (range.group(3) != null || sharedWan ? 10000 : 1);
+    }
+
+    private static double rangeEnd(Matcher range) {
+        return parseNum(range.group(6)) * (range.group(7) != null ? 10000 : 1);
+    }
+
+    private static boolean validAmount(double cny) {
+        return cny > 0 && cny <= 10000000;
+    }
+
+    private static String won(double cny, float rate) {
+        if (!validAmount(cny) || !(rate > 0 && rate < 100000)) return null;
         long value = Math.round(cny * rate / 10.0) * 10;
         return String.format(java.util.Locale.KOREA, "%,d", value);
     }
@@ -213,19 +249,18 @@ final class ShoppingTools {
         String text = normalize(src);
         Matcher range = RANGE.matcher(text);
         while (range.find()) {
-            if (range.group(1) == null && range.group(8) == null
-                    && (range.group(4) == null || range.group(5) == null)) continue;
-            boolean sharedWan = range.group(7) != null && range.group(4) == null
-                    && range.group(5) == null && parseNum(range.group(2)) <= parseNum(range.group(6));
-            String a = won(range.group(2), range.group(3) != null || sharedWan, rate);
-            String b = won(range.group(6), range.group(7) != null, rate);
+            if (!currencyRange(range)) continue;
+            String a = won(rangeStart(range), rate);
+            String b = won(rangeEnd(range), rate);
             if (a != null && b != null) return "≈" + a + "~" + b + "원";
         }
         Matcher m = PRICE.matcher(text);
         java.util.Set<String> values = new java.util.LinkedHashSet<>();
         while (m.find() && values.size() < 3) {
             if (m.group(1) == null && m.group(4) == null) continue;
-            String amount = won(m.group(2), m.group(3) != null, rate);
+            if (RANGE_LEFT.matcher(text).region(Math.max(0, m.start() - 4), m.start()).find()
+                    || RANGE_RIGHT.matcher(text).region(m.end(), text.length()).lookingAt()) continue;
+            String amount = won(parseNum(m.group(2)) * (m.group(3) != null ? 10000 : 1), rate);
             if (amount != null) values.add("≈" + amount + "원");
         }
         return values.isEmpty() ? null : String.join(" / ", values);
