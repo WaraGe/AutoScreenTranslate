@@ -56,5 +56,6 @@ grep -q SHOP_CHECKS_OK /tmp/probe
 grep -q UPDATE_ASSET_OK /tmp/probe
 grep -q CAPACITY_ROWS_OK /tmp/probe
 grep -q REVEALED_PASSWORD_OK /tmp/probe
+grep -q LABEL_FIT_OK /tmp/probe
 if adb logcat -b crash -d | grep -q "$pkg"; then exit 1; fi
 echo "Device smoke checks passed"
