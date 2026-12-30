@@ -88,6 +88,36 @@ public class Probe extends Instrumentation {
             while(in.read()!=-1) {}
         }
     }
+    int actionId(AccessibilityNodeInfo node, String name) {
+        for (AccessibilityNodeInfo.AccessibilityAction action : node.getActionList())
+            if (name.equals(String.valueOf(action.getLabel()))) return action.getId();
+        throw new AssertionError("Missing accessibility action " + name + ": " + node.getActionList());
+    }
+    AccessibilityNodeInfo dockControl(boolean on) {
+        AccessibilityNodeInfo button = find(on ? "译→한 ON" : "译→한 OFF");
+        if (!button.refresh() || !"android.widget.Button".contentEquals(button.getClassName())
+                || !"화면 번역".contentEquals(button.getContentDescription())
+                || !(on ? "자동 번역 켜짐" : "자동 번역 꺼짐").equals(String.valueOf(button.getStateDescription()))
+                || actionId(button,on ? "자동 번역 끄기" : "자동 번역 켜기") != AccessibilityNodeInfo.ACTION_CLICK
+                || actionId(button,"현재 화면 한 번 번역") != AccessibilityNodeInfo.ACTION_LONG_CLICK)
+            throw new AssertionError("Incorrect dock semantics " + button);
+        return button;
+    }
+    void moveWithoutDrag(String action, boolean horizontal) {
+        AccessibilityNodeInfo button = dockControl(false);
+        Rect start = new Rect(), end = new Rect();
+        button.getBoundsInScreen(start);
+        if (!button.performAction(actionId(button, action))) throw new AssertionError(action);
+        for (int attempt = 0; attempt < 16; attempt++) {
+            SystemClock.sleep(250);
+            if (!button.refresh()) continue;
+            button.getBoundsInScreen(end);
+            if (end.isEmpty()) continue;
+            int distance = horizontal ? Math.abs(start.centerX()-end.centerX()) : Math.abs(start.centerY()-end.centerY());
+            if (distance > (horizontal ? start.width() : start.height())) return;
+        }
+        throw new AssertionError(action + " did not move " + start + " to " + end);
+    }
     void assertManualResultCleared() {
         find("译→한 OFF");
         visible = new StringBuilder();
@@ -343,7 +373,7 @@ public class Probe extends Instrumentation {
             if(!find("모든 앱에서 동작").isChecked())tap("모든 앱에서 동작",false);
             if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
             shell("am start -W -n test.ast.fixture/.Shop");
-            find("译→한 ON");
+            dockControl(true);
             find("购物车");
             SystemClock.sleep(3800);
             find("원문");
@@ -359,6 +389,14 @@ public class Probe extends Instrumentation {
             tap("번역",false);
             find("원문");
             tap("비교",false);
+            int minHeight = Math.round(48 * getContext().getResources().getDisplayMetrics().density);
+            for (String name : new String[]{"A 저장", "B 저장", "초기화", "닫기", "购物车   ·   장바구니"}) {
+                AccessibilityNodeInfo item = find(name);
+                Rect hit = new Rect();
+                item.getBoundsInScreen(hit);
+                if (hit.height() < minHeight || hit.width() < minHeight || !item.isClickable())
+                    throw new AssertionError("Small comparison target " + name + hit);
+            }
             tap("购物车   ·   장바구니",false);
             find("비교 항목 선택 · 1/4");
             tap("A 저장",false);
@@ -373,8 +411,15 @@ public class Probe extends Instrumentation {
             tap("닫기",false);
             tap("译→한 ON",false);
             SystemClock.sleep(1300);
-            tap("译→한 OFF",true);
+            moveWithoutDrag("버튼 좌우 이동", true);
+            moveWithoutDrag("버튼 좌우 이동", true);
+            moveWithoutDrag("버튼 상하 이동", false);
+            moveWithoutDrag("버튼 상하 이동", false);
+            assertManualResultCleared();
+            if (!dockControl(false).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+                throw new AssertionError("Accessible manual translation failed");
             find("원문"); find("译→한 OFF");
+            report.putString("dockActions", "DOCK_ACTIONS_OK");
             // Manual results expand the overlay. Read its position after layout.
             SystemClock.sleep(800);
             find("购物车");
