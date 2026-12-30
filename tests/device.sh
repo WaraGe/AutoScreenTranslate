@@ -52,6 +52,7 @@ adb shell pidof "$pkg"
 adb shell am instrument -w -e tablet "${AST_TABLET:-0}" test.ast.fixture/.Probe | tee /tmp/probe
 mkdir -p previews
 for page in home shopping history settings; do adb pull "/sdcard/$page.png" previews/ || true; done
+grep -q MODEL_RECOVERY_OK /tmp/probe
 grep -q SHOP_CHECKS_OK /tmp/probe
 grep -q UPDATE_ASSET_OK /tmp/probe
 grep -q CAPACITY_ROWS_OK /tmp/probe

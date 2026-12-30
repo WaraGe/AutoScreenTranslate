@@ -668,6 +668,11 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        cancelStatusCheck();
+        if (download != null) {
+            download.cancel();
+            closeDownload();
+        }
         if (tts != null) { tts.stop(); tts.shutdown(); }
         super.onDestroy();
     }
@@ -686,54 +691,89 @@ public class MainActivity extends Activity {
         buildUi();
     }
 
-    private boolean preparing;
-    private int checkId;
+    private final android.os.Handler modelHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private ModelRefresh<String> statusCheck;
+    private ModelRefresh<Boolean> download;
+    private Translator downloadClient;
+
+    private void cancelStatusCheck() {
+        if (statusCheck == null) return;
+        modelHandler.removeCallbacks(statusCheck);
+        statusCheck.cancel();
+        statusCheck = null;
+    }
 
     private void refreshModelStatus() {
-        int token = ++checkId;
-        if (preparing) {
+        cancelStatusCheck();
+        if (download != null) {
             modelStatus.setText("중국어·한국어 모델 다운로드 중…");
             return;
         }
+        ModelRefresh<String> check = new ModelRefresh<>(message -> {
+            modelHandler.removeCallbacks(statusCheck);
+            statusCheck = null;
+            if (!isDestroyed() && !isFinishing()) {
+                modelStatus.setText(message == null ? "모델 상태 확인 실패" : message);
+            }
+        });
+        statusCheck = check;
+        modelHandler.postDelayed(check, 10_000L);
+        TranslationDispatch.start(() -> queryModels(check), check);
+    }
+
+    private static void queryModels(ModelRefresh<String> check) {
         RemoteModelManager manager = RemoteModelManager.getInstance();
         TranslateRemoteModel zh = new TranslateRemoteModel.Builder(TranslateLanguage.CHINESE).build();
         TranslateRemoteModel ko = new TranslateRemoteModel.Builder(TranslateLanguage.KOREAN).build();
         com.google.android.gms.tasks.Task<Boolean> source = manager.isModelDownloaded(zh);
         com.google.android.gms.tasks.Task<Boolean> target = manager.isModelDownloaded(ko);
         com.google.android.gms.tasks.Tasks.whenAllComplete(source, target).addOnCompleteListener(done -> {
-            if (token != checkId || isDestroyed() || isFinishing()) return;
             if (!source.isSuccessful() || !target.isSuccessful()) {
-                modelStatus.setText("모델 상태 확인 실패");
+                check.run();
                 return;
             }
             boolean chinese = Boolean.TRUE.equals(source.getResult());
             boolean korean = Boolean.TRUE.equals(target.getResult());
             String missing = chinese ? "한국어" : korean ? "중국어" : "중국어·한국어";
-            modelStatus.setText(chinese && korean
+            check.finish(chinese && korean
                     ? "중국어·한국어 모델 준비 완료. 오프라인 번역 가능"
                     : missing + " 모델이 필요합니다. 아래 버튼으로 다운로드하세요 (Wi-Fi 권장)");
         });
     }
 
+    private void closeDownload() {
+        modelHandler.removeCallbacks(download);
+        download = null;
+        Translator client = downloadClient;
+        downloadClient = null;
+        if (client != null) {
+            try { client.close(); } catch (RuntimeException ignored) {}
+        }
+    }
+
     private void downloadModel() {
-        if (preparing) return;
-        preparing = true;
+        if (download != null) return;
+        ModelRefresh<Boolean> attempt = new ModelRefresh<>(success -> {
+            closeDownload();
+            if (isDestroyed() || isFinishing()) return;
+            if (Boolean.TRUE.equals(success)) {
+                Prefs.of(this).edit().putLong("model_ready_time", System.currentTimeMillis()).apply();
+            }
+            String message = success == null ? "모델 준비가 지연되고 있습니다. 다시 시도해 주세요"
+                    : success ? "번역 모델 준비 완료" : "다운로드 실패. 네트워크를 확인하세요";
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            refreshModelStatus();
+        });
+        download = attempt;
         refreshModelStatus();
-        Translator translator = Translation.getClient(new TranslatorOptions.Builder()
-                .setSourceLanguage(TranslateLanguage.CHINESE)
-                .setTargetLanguage(TranslateLanguage.KOREAN)
-                .build());
-        translator.downloadModelIfNeeded(new DownloadConditions.Builder().build())
-                .addOnCompleteListener(task -> {
-                    translator.close();
-                    preparing = false;
-                    if (isDestroyed() || isFinishing()) return;
-                    if (task.isSuccessful()) {
-                        Prefs.of(this).edit().putLong("model_ready_time", System.currentTimeMillis()).apply();
-                    }
-                    Toast.makeText(this, task.isSuccessful() ? "번역 모델 준비 완료"
-                            : "다운로드 실패. 네트워크를 확인하세요", Toast.LENGTH_LONG).show();
-                    refreshModelStatus();
-                });
+        modelHandler.postDelayed(attempt, ModelRefresh.DOWNLOAD_TIMEOUT_MS);
+        TranslationDispatch.start(() -> {
+            downloadClient = Translation.getClient(new TranslatorOptions.Builder()
+                    .setSourceLanguage(TranslateLanguage.CHINESE)
+                    .setTargetLanguage(TranslateLanguage.KOREAN)
+                    .build());
+            downloadClient.downloadModelIfNeeded(new DownloadConditions.Builder().build())
+                    .addOnCompleteListener(task -> attempt.finish(task.isSuccessful()));
+        }, () -> attempt.finish(false));
     }
 }
