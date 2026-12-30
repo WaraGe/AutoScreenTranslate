@@ -151,6 +151,56 @@ public class Probe extends Instrumentation {
     }
     // Use real Android voice metadata with the installed app's selector.
     // Emulator images need neither a network nor preinstalled Korean speech data.
+    // Use the fixture's private preferences, never the app's real history.
+    void verifyHistoryRefresh(ClassLoader loader) throws Exception {
+        Class<?> type = loader.loadClass("io.github.warage.autoscreentranslate.HistoryStore");
+        java.lang.reflect.Method add = type.getDeclaredMethod("addBatch",
+                android.content.Context.class, Map.class, Set.class);
+        add.setAccessible(true);
+        android.content.Context ctx = getContext();
+        android.content.SharedPreferences settings = ctx.getSharedPreferences("settings", 0);
+        android.content.SharedPreferences data = ctx.getSharedPreferences("history", 0);
+        org.json.JSONArray seed = new org.json.JSONArray();
+        for (int i = 0; i < 100; i++) {
+            seed.put(new org.json.JSONObject().put("s", i == 99 ? "购物车" : "entry" + i)
+                    .put("k", "old").put("f", i == 99).put("t", i));
+        }
+        Map<String,String> batch = new LinkedHashMap<>();
+        batch.put("购物车", "카트");
+        batch.put("new", "새 항목");
+        try {
+            settings.edit().putBoolean("feat_history", false).apply();
+            data.edit().putString("history_json", seed.toString()).apply();
+            add.invoke(null, ctx, batch, Collections.emptySet());
+            if (!seed.toString().equals(data.getString("history_json", "")))
+                throw new AssertionError("Disabled recording changed history");
+            settings.edit().putBoolean("feat_history", true).apply();
+            add.invoke(null, ctx, batch, Collections.emptySet());
+            String updated = data.getString("history_json", "");
+            org.json.JSONArray rows = new org.json.JSONArray(updated);
+            int matches = 0;
+            for (int i = 0; i < rows.length(); i++) {
+                org.json.JSONObject row = rows.getJSONObject(i);
+                if (!"购物车".equals(row.getString("s"))) continue;
+                matches++;
+                if (!row.getBoolean("f") || !"카트".equals(row.getString("k")))
+                    throw new AssertionError("Favorite or updated translation lost");
+            }
+            if (rows.length() != 100 || matches != 1 || !"new".equals(rows.getJSONObject(0).getString("s")))
+                throw new AssertionError("History limit or duplicate handling failed");
+            add.invoke(null, ctx, batch, Collections.emptySet());
+            if (!updated.equals(data.getString("history_json", "")))
+                throw new AssertionError("Identical results churned history");
+            batch.put("购物车", "≈100원");
+            add.invoke(null, ctx, batch, Collections.singleton("购物车"));
+            if (!updated.equals(data.getString("history_json", "")))
+                throw new AssertionError("Partial fallback replaced a complete translation");
+        } finally {
+            data.edit().remove("history_json").apply();
+            settings.edit().remove("feat_history").apply();
+        }
+    }
+
     void verifyHistoryVoice(ClassLoader loader) throws Exception {
         Class<?> type = loader.loadClass("io.github.warage.autoscreentranslate.HistorySpeech");
         java.lang.reflect.Method select = type.getDeclaredMethod("select", Voice.class, Set.class);
@@ -497,6 +547,8 @@ public class Probe extends Instrumentation {
             report.putString("colorDeadline", "COLOR_DEADLINE_OK");
             verifyCaptureDeadline(targetContext.getClassLoader());
             report.putString("captureDeadline", "CAPTURE_DEADLINE_OK");
+            verifyHistoryRefresh(targetContext.getClassLoader());
+            report.putString("refreshHistory", "HISTORY_REFRESH_OK");
             verifyHistoryVoice(targetContext.getClassLoader());
             report.putString("voice", "HISTORY_VOICE_OK");
             verifyModelRecovery(targetContext.getClassLoader());
@@ -1153,6 +1205,29 @@ public class Probe extends Instrumentation {
                 tap("=기록",false);
                 scrollToLabel("장바구니");
                 checkPrivateWindows(1);
+                // Repeat the same real OCR capture after changing the saved rate.
+                find("≈57,560원");
+                tap("=쇼핑",false);
+                scrollToLabel("환율 저장");
+                input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"200");
+                if (!find("<editable>").performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,input))
+                    throw new AssertionError("Could not update rate");
+                find("예시  ¥100  ≈20,000원");
+                tap("환율 저장",false);
+                shell("am start -W --activity-clear-top -n test.ast.fixture/.Shop");
+                find("购物车");
+                SystemClock.sleep(2800);
+                tap("译→한 OFF",true);
+                find("원문");
+                shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                SystemClock.sleep(1400);
+                tap("=기록",false);
+                scrollToLabel("≈59,800원");
+                visible = new StringBuilder();
+                if (lookup(ui.getRootInActiveWindow(),"≈57,560원") != null)
+                    throw new AssertionError("Old rate remained in the history list");
+                find("장바구니");
+                report.putString("historyRate", "HISTORY_RATE_OK");
                 AccessibilityNodeInfo listen = find("=듣기");
                 if (!String.valueOf(listen.getContentDescription()).endsWith("번째 번역 듣기"))
                     throw new AssertionError("Missing row-specific listen action");

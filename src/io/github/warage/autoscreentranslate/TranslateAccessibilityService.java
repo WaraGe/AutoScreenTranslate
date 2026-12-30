@@ -779,6 +779,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         // Share one native ML Kit task per unique string in this frame.
         java.util.Map<String, com.google.android.gms.tasks.Task<String>> inFrame =
                 new java.util.HashMap<>();
+        java.util.Set<String> partial = new java.util.HashSet<>();
         TranslationDispatch batch = new TranslationDispatch();
         for (Region block : blocks) {
             String src = block.text.replace("\n", " ");
@@ -821,6 +822,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     if (ko == null || ko.trim().isEmpty()) {
                         label = ((price == null ? "" : price) + unit).trim();
                         if (label.isEmpty()) return;
+                        partial.add(src);
                     } else {
                         cache.put(src, ko);
                         label = ko + unit + (price != null ? " " + price : "");
@@ -846,14 +848,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
             handler.removeCallbacks(batch);
             translating = null;
             if (queue.current(request, currentPackage, Prefs.enabled(this)))
-                finishLabels(request, labels, history);
+                finishLabels(request, labels, history, partial);
             else finish(request);
         });
         if (translating == batch) handler.postDelayed(batch, TRANSLATION_TIMEOUT_MS);
     }
 
     private void finishLabels(CaptureQueue.Request request, List<OverlayLabelsView.Label> labels,
-                              java.util.Map<String, String> history) {
+                              java.util.Map<String, String> history, java.util.Set<String> partial) {
         // ML Kit completion listeners execute on the main thread.
         if (safeScreen(request)) {
             rows.clear();
@@ -865,7 +867,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 original.setVisibility(labels.isEmpty() ? View.GONE : View.VISIBLE);
                 compare.setVisibility(rows.isEmpty() ? View.GONE : View.VISIBLE);
             }
-            HistoryStore.addBatch(this, history);
+            HistoryStore.addBatch(this, history, partial);
             if (!modelReady && rows.isEmpty()) {
                 Toast.makeText(this, "번역 모델을 확인한 뒤 다시 시도하세요", Toast.LENGTH_SHORT).show();
             }
