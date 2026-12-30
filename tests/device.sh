@@ -54,5 +54,6 @@ mkdir -p previews
 for page in home shopping history settings; do adb pull "/sdcard/$page.png" previews/ || true; done
 grep -q SHOP_CHECKS_OK /tmp/probe
 grep -q UPDATE_ASSET_OK /tmp/probe
+grep -q CAPACITY_ROWS_OK /tmp/probe
 if adb logcat -b crash -d | grep -q "$pkg"; then exit 1; fi
 echo "Device smoke checks passed"
