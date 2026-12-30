@@ -14,14 +14,21 @@ final class ColorRecheck implements Runnable, Consumer<String> {
     private final String weight;
 
     ColorRecheck(Handler handler, Consumer<String> deliver) {
-        this(handler, deliver, null);
+        this(handler, deliver, null, 0);
     }
 
-    ColorRecheck(Handler handler, Consumer<String> deliver, String weight) {
+    // A slow first pass predicts a slow optional pass on the same device.
+    // Only extend the manual weight retry. Never delay a completed result.
+    static long timeout(String weight, long firstPassMs) {
+        if (weight == null || firstPassMs <= 3000) return TIMEOUT_MS;
+        return Math.min(5000L, firstPassMs) + 500L;
+    }
+
+    ColorRecheck(Handler handler, Consumer<String> deliver, String weight, long firstPassMs) {
         this.weight = weight;
         this.handler = handler;
         this.deliver = deliver;
-        handler.postDelayed(this, TIMEOUT_MS);
+        handler.postDelayed(this, timeout(weight, firstPassMs));
     }
 
     @Override public void run() { accept(null); }

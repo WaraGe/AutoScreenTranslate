@@ -332,6 +332,13 @@ public class Probe extends Instrumentation {
             events.append(value == null ? "first" : value);
             if (value == null) fallback.countDown();
         };
+        java.lang.reflect.Method timeout = type.getDeclaredMethod("timeout", String.class, long.class);
+        timeout.setAccessible(true);
+        if ((long) timeout.invoke(null, null, 6000L) != 3500L
+                || (long) timeout.invoke(null, "100至120厅", 500L) != 3500L
+                || (long) timeout.invoke(null, "100至120厅", 4300L) != 4800L
+                || (long) timeout.invoke(null, "100至120厅", 9300L) != 5500L)
+            throw new AssertionError("Manual weight deadline outside budget");
         // A useful correction arriving after the old 1.2s cutoff must win.
         Object delayed = ctor.newInstance(handler, receive);
         handler.postDelayed(() -> ((java.util.function.Consumer<String>) delayed).accept("蓝色"), 2000L);
@@ -1002,6 +1009,54 @@ public class Probe extends Instrumentation {
             find("红   ·   빨강");
             tap("닫기",false);
             report.putString("sleep", "SLEEP_RESET_OK");
+
+            // A/B must survive ordinary picker dismissal, but never a password
+            // page in the SAME package, even with automatic capture disabled.
+            tap("비교",false);
+            tap("红   ·   빨강",false);
+            tap("A 저장",false);
+            tap("닫기",false);
+            tap("비교",false);
+            find("A   红");
+            tap("닫기",false);
+            shell("am start -W -n test.ast.fixture/.Sensitive --ez revealed true");
+            find("Revealed field test");
+            SystemClock.sleep(2400);
+            assertManualResultCleared();
+            shell("am start -W --activity-clear-top -n test.ast.fixture/.Single");
+            find("=红");
+            SystemClock.sleep(1500);
+            tap("译→한 OFF",true);
+            tap("비교",false);
+            find("A   선택 전");
+            tap("红   ·   빨강",false);
+            tap("B 저장",false);
+            if (!find("A   선택 전").getText().toString().contains("B   红"))
+                throw new AssertionError("B not saved before revocation");
+            report.putString("passwordReset", "PASSWORD_RESET_OK");
+
+            // Revoke while the picker is still visible. Restoring permission
+            // must not resurrect either the old picker or its saved values.
+            String overlayOp = "appops set io.github.warage.autoscreentranslate SYSTEM_ALERT_WINDOW ";
+            try {
+                shell(overlayOp + "ignore");
+                SystemClock.sleep(1800);
+                visible = new StringBuilder();
+                for (AccessibilityWindowInfo w : ui.getWindows()) {
+                    AccessibilityNodeInfo root = w.getRoot();
+                    if (countOptions(root) != 0 || lookup(root, "译→한 OFF") != null)
+                        throw new AssertionError("Overlay survived permission removal");
+                }
+            } finally {
+                shell(overlayOp + "allow");
+            }
+            assertManualResultCleared();
+            tap("译→한 OFF",true);
+            tap("비교",false);
+            if (!find("A   선택 전").getText().toString().contains("B   선택 전"))
+                throw new AssertionError("B survived permission removal");
+            tap("닫기",false);
+            report.putString("permissionReset", "OVERLAY_RESET_OK");
             android.util.Log.i("ShopProbe", "Single Chinese color translated offline");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");

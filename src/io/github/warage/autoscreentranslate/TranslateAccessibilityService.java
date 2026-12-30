@@ -115,9 +115,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         focusRevision++;
         activeWindow = -1;
         currentPackage = "";
-        optionA = optionB = "";
-        cancelScreen();
-        cache.evictAll();
+        clearSession();
         removeDock();
     }
 
@@ -135,7 +133,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (Settings.canDrawOverlays(this)) {
             showFloatingButton();
         } else {
-            cancelScreen();
+            clearSession();
             removeDock();
         }
     }
@@ -252,8 +250,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             (prefs, key) -> {
                 if (ShoppingTools.CUSTOM.equals(key)) {
                     readTerms();
-                    cancelScreen();
-                    cache.evictAll();
+                    clearSession();
                 }
                 if ("model_ready_time".equals(key)) {
                     // A successful manual download supersedes an unanswered service check.
@@ -267,9 +264,17 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 }
             };
 
-    private void cancelScreen() {
+    // Ordinary navigation inside one shop retains A/B. A privacy boundary
+    // also discards saved comparisons and the in-memory translation cache.
+    private void clearSession() {
         handler.removeCallbacks(passwordCheck);
         passwordCheckPending = false;
+        optionA = optionB = "";
+        cache.evictAll();
+        cancelScreen();
+    }
+
+    private void cancelScreen() {
         pendingAutoRefresh = false;
         showingOriginal = false;
         queue.invalidate();
@@ -337,7 +342,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (root == null) return;
         try {
             if (!target.equals(String.valueOf(root.getPackageName()))) return;
-            if (hasPassword(root, 0)) { cancelScreen(); return; }
+            if (hasPassword(root, 0)) { clearSession(); return; }
             activeWindow = root.getWindowId();
             optionA = optionB = "";
             cache.evictAll();
@@ -354,9 +359,18 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (root == null) return;
         try {
             if (currentPackage.equals(String.valueOf(root.getPackageName())) && hasPassword(root, 0))
-                cancelScreen();
+                clearSession();
         } finally { root.recycle(); }
     };
+
+    private void checkPasswordSoon() {
+        // Do not let rapid subtree updates or cancelling the previous frame
+        // postpone this check indefinitely, even with auto translation off.
+        if (passwordCheckPending || (rows.isEmpty() && picker == null && waitingForModel == null
+                && optionA.isEmpty() && optionB.isEmpty())) return;
+        passwordCheckPending = true;
+        handler.postDelayed(passwordCheck, 150);
+    }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         CharSequence pkg = event.getPackageName();
@@ -367,21 +381,18 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (screenPaused) return;
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && floatingButton == null)
             syncOverlayPermission();
+        if (currentPackage.contentEquals(pkg)) {
+            if (event.isPassword()) { clearSession(); return; }
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) checkPasswordSoon();
+        }
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             if (currentPackage.contentEquals(pkg)) {
-                // A refresh and a password check may both be needed for the same
-                // subtree change. Do not leave existing translations visible
-                // while a new capture is debounced.
-                if (!event.isPassword() && (!rows.isEmpty() || picker != null || waitingForModel != null)
-                        && !passwordCheckPending) {
-                    passwordCheckPending = true;
-                    handler.postDelayed(passwordCheck, 150);
-                }
                 // One-shot results are snapshots. Discard them when the target
                 // text changes, without silently starting another capture.
-                if (event.isPassword() || (event.getWindowId() == activeWindow
+                if (event.getWindowId() == activeWindow
                         && !Prefs.enabled(this) && (event.getContentChangeTypes()
-                        & AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT) != 0)) cancelScreen();
+                        & AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT) != 0) cancelScreen();
                 else if (event.getWindowId() == activeWindow && isTargetApp(currentPackage)
                         && Prefs.enabled(this)
                         && (event.getContentChangeTypes() == 0 ||
@@ -394,8 +405,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             if (!currentPackage.contentEquals(pkg)) return;
-            if (event.isPassword()) cancelScreen();
-            else if (isTargetApp(currentPackage)) {
+            if (isTargetApp(currentPackage)) {
                 if (Prefs.enabled(this)) autoRefresh(Prefs.scrollDelay(this) + 350);
                 else if (event.getWindowId() == activeWindow) cancelScreen();
             }
@@ -413,7 +423,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 try {
                     if (currentPackage.equals(String.valueOf(root.getPackageName()))
                             && root.getWindowId() == activeWindow && !currentPackage.contentEquals(pkg)) {
-                        if (hasPassword(root, 0)) cancelScreen();
+                        if (hasPassword(root, 0)) clearSession();
                         final String target = pkg.toString();
                         handler.postDelayed(() -> confirmFocus(target, revision), 350);
                         return;
@@ -455,9 +465,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (root == null) return false;
         try {
             root.getBoundsInScreen(window);
-            return r.pkg.equals(String.valueOf(root.getPackageName()))
-                    && r.acceptWindow(root.getWindowId(), window.left, window.top, window.right, window.bottom)
-                    && !hasPassword(root, 0);
+            if (!r.pkg.equals(String.valueOf(root.getPackageName()))) return false;
+            if (hasPassword(root, 0)) { clearSession(); return false; }
+            return r.acceptWindow(root.getWindowId(), window.left, window.top, window.right, window.bottom);
         } finally { root.recycle(); }
     }
 
@@ -597,6 +607,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             return;
         }
         try {
+            long started = android.os.SystemClock.uptimeMillis();
             recognizer.process(InputImage.fromBitmap(input, 0)).addOnCompleteListener(task -> {
                 List<Region> blocks;
                 Bitmap tile = null;
@@ -630,7 +641,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
                         if (index >= 0) tile = CaptureBitmap.colorTile(input, blocks.get(index).bounds);
                     }
                 } finally { input.recycle(); }
-                if (tile != null) recheckOption(r, blocks, index, tile, invScale, left, top);
+                if (tile != null) recheckOption(r, blocks, index, tile, invScale, left, top,
+                        android.os.SystemClock.uptimeMillis() - started);
                 else translateBlocks(r, blocks, invScale, left, top);
             });
         } catch (RuntimeException | OutOfMemoryError e) {
@@ -727,7 +739,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private void recheckOption(CaptureQueue.Request request, List<Region> blocks, int index,
-                              Bitmap tile, float invScale, int left, int top) {
+                              Bitmap tile, float invScale, int left, int top, long firstPassMs) {
         // The main OCR result is ready. A slow refinement must not discard it
         // at the original capture deadline or delay a newer screen.
         handler.removeCallbacksAndMessages(request);
@@ -742,7 +754,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 blocks.add(original.peer.bounds.top < original.retry.bounds.top ? index : index + 1, original.peer);
             }
             translateBlocks(request, blocks, invScale, left, top);
-        }, original.retry == null ? null : original.retry.text);
+        }, original.retry == null ? null : original.retry.text, firstPassMs);
         colorRecheck = check;
         try {
             recognizer.process(InputImage.fromBitmap(tile, 0)).addOnCompleteListener(task -> {
@@ -1278,7 +1290,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         floatingButton.setBackground(bg);
     }
 
-    @Override public void onInterrupt() { cancelScreen(); }
+    @Override public void onInterrupt() { clearSession(); }
 
     @Override public boolean onUnbind(Intent intent) {
         connected = false;
@@ -1290,7 +1302,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         handler.removeCallbacks(passwordCheck);
         if (active.get() == this) active.clear();
         if (overlayOps != null) overlayOps.stopWatchingMode(overlayChanged);
-        cancelScreen();
+        clearSession();
         Prefs.of(this).unregisterOnSharedPreferenceChangeListener(settings);
         if (bg != null) bg.shutdown();
         if (labelsView != null) { try { wm.removeView(labelsView); } catch (Exception ignored) {} }
@@ -1299,7 +1311,6 @@ public class TranslateAccessibilityService extends AccessibilityService {
         closeRecognizer();
         if (translator != null) translator.close();
         translator = null;
-        cache.evictAll();
         return super.onUnbind(intent);
     }
 }
