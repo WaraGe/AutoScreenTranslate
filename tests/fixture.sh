@@ -66,9 +66,21 @@ public class Shop extends android.app.Activity {
             android.widget.EditText secret = new android.widget.EditText(this);
             secret.setHint("Password fixture");
             android.widget.TextView marker = new android.widget.TextView(this);
-            marker.setText("Sensitive field test");
+            boolean revealed = getIntent().getBooleanExtra("revealed", false);
+            marker.setText(revealed ? "Revealed field test" : "Sensitive field test");
             box.addView(marker);
-            secret.setInputType(129);
+            if (revealed) {
+                secret.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                        | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+                // Simulate a custom control that reports the type but omits the flag.
+                secret.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
+                    @Override public void onInitializeAccessibilityNodeInfo(android.view.View host,
+                            android.view.accessibility.AccessibilityNodeInfo info) {
+                        super.onInitializeAccessibilityNodeInfo(host, info);
+                        info.setPassword(false);
+                    }
+                });
+            } else secret.setInputType(129);
             box.addView(secret);
             box.addView(list);
             setContentView(box);
