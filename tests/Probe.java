@@ -145,6 +145,49 @@ public class Probe extends Instrumentation {
         if (!"readyfallbackdone".contentEquals(events)) throw new AssertionError("Lost frame " + events);
     }
 
+    static final class CountingPaint extends android.text.TextPaint {
+        int attempts;
+        CountingPaint() { super(3); }
+        @Override public void setTextSize(float size) {
+            attempts++;
+            super.setTextSize(size);
+        }
+    }
+
+    // Reference the previous exhaustive size selection on the same device
+    // so that font differences across Android versions do not affect the test.
+    String verifyLabelFit(java.lang.reflect.Method build, String text, int width, int height, float start)
+            throws Exception {
+        CountingPaint paint = new CountingPaint();
+        android.text.StaticLayout actual = (android.text.StaticLayout) build.invoke(
+                null, text, paint, width, height, start);
+        int steps = 0;
+        for (float size = start; ; size = Math.max(10f, size - 2f)) {
+            steps++;
+            android.text.TextPaint ref = new android.text.TextPaint(3);
+            ref.setTextSize(size);
+            android.graphics.Paint.FontMetrics fm = ref.getFontMetrics();
+            int lines = Math.max(1, (int) Math.floor(height / (fm.descent - fm.ascent)));
+            android.text.StaticLayout expected = android.text.StaticLayout.Builder.obtain(
+                    text, 0, text.length(), ref, width)
+                    .setAlignment(android.text.Layout.Alignment.ALIGN_NORMAL)
+                    .setIncludePad(false).setMaxLines(lines)
+                    .setEllipsize(android.text.TextUtils.TruncateAt.END).setEllipsizedWidth(width).build();
+            if (size > 10f && (expected.getHeight() > height
+                    || expected.getEllipsisCount(expected.getLineCount() - 1) != 0)) continue;
+            if (actual.getPaint().getTextSize() != size || actual.getLineCount() != expected.getLineCount()
+                    || actual.getHeight() != expected.getHeight()
+                    || actual.getEllipsisCount(actual.getLineCount() - 1)
+                    != expected.getEllipsisCount(expected.getLineCount() - 1))
+                throw new AssertionError("Wrong size for " + width + "x" + height + " expected " + size
+                        + " got " + actual.getPaint().getTextSize());
+            break;
+        }
+        if (paint.attempts < 1 || paint.attempts > 8 || (steps <= 2 && paint.attempts != steps))
+            throw new AssertionError("Unexpected layout passes " + paint.attempts);
+        return steps + " -> " + paint.attempts;
+    }
+
     void verifyUpdateAsset(ClassLoader loader) throws Exception {
         java.lang.reflect.Method select = loader.loadClass(
                 "io.github.warage.autoscreentranslate.UpdateChecker")
@@ -328,6 +371,12 @@ public class Probe extends Instrumentation {
                 finish(Activity.RESULT_OK, report);
                 return;
             }
+            verifyLabelFit(buildLayout, "검정", 180, 80, 32f);
+            verifyLabelFit(buildLayout, longText, 120, 100, 64f);
+            verifyLabelFit(buildLayout, "실구매가 ≈56,810원", 176, 48, 58.5f);
+            report.putString("layoutPasses", verifyLabelFit(buildLayout, longText, 35, 18, 102.4f));
+            verifyLabelFit(buildLayout, longText, 35, 18, 10f);
+            report.putString("layout", "LABEL_FIT_OK");
             verifyUpdateAsset(targetContext.getClassLoader());
             report.putString("updateAsset", "UPDATE_ASSET_OK");
             verifyCaptureDeadline(targetContext.getClassLoader());
