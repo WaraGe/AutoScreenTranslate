@@ -16,6 +16,8 @@ public class Probe extends Instrumentation {
     private StringBuilder visible;
     private AccessibilityNodeInfo lookup(AccessibilityNodeInfo n, String label) {
         if (n == null) return null;
+        if (label.startsWith("icon:") && label.substring(5).contentEquals(String.valueOf(n.getContentDescription()))
+                && n.isVisibleToUser()) return n;
         if ("<password-field>".equals(label) && n.isPassword() && n.isVisibleToUser()) return n;
         if ("<scale>".equals(label) && n.isVisibleToUser() && n.getRangeInfo() != null
                 && n.getRangeInfo().getMax() - n.getRangeInfo().getMin() == 90) return n;
@@ -492,6 +494,43 @@ public class Probe extends Instrumentation {
             throw new AssertionError("Could not set label scale");
         SystemClock.sleep(500);
     }
+    private void verifyLauncher(String alias) {
+        String pkg = "io.github.warage.autoscreentranslate";
+        android.content.Intent launch = new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_LAUNCHER).setPackage(pkg);
+        List<android.content.pm.ResolveInfo> icons = getContext().getPackageManager()
+                .queryIntentActivities(launch, 0);
+        if (icons.size() != 1 || !(pkg + alias).equals(icons.get(0).activityInfo.name))
+            throw new AssertionError("Expected one launcher " + alias + ", found " + icons);
+    }
+
+    private AccessibilityNodeInfo icon(String name) throws Exception {
+        android.graphics.Point size = new android.graphics.Point();
+        ((android.view.WindowManager)getContext().getSystemService(android.content.Context.WINDOW_SERVICE))
+                .getDefaultDisplay().getRealSize(size);
+        for (int i = 0; i < 22; i++) {
+            visible = new StringBuilder();
+            AccessibilityNodeInfo item = lookup(ui.getRootInActiveWindow(), "icon:" + name);
+            if (item != null) return item;
+            int x = size.x / 2;
+            shell("input swipe " + x + " " + size.y * 2 / 3 + " " + x + " " + size.y / 3 + " 600");
+            SystemClock.sleep(650);
+        }
+        throw new AssertionError("Launcher icon not visible: " + name);
+    }
+
+    private void selectLauncher(boolean alternate, boolean previousRelease) throws Exception {
+        String name = alternate ? "대안 1 (주황)" : "메인 (청록 말풍선)";
+        if (!icon(name).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            throw new AssertionError("Could not select " + name);
+        SystemClock.sleep(1400);
+        verifyLauncher(alternate ? ".LauncherAlt1" : ".LauncherMain");
+        // The alias that started the task may close when it is disabled.
+        // Verify the restored main icon in the next cold process instead.
+        if (!previousRelease && alternate && !icon(name).isSelected())
+            throw new AssertionError("Missing selected state for " + name);
+    }
+
     public void onStart() {
         Bundle report=new Bundle();
         try {
@@ -554,7 +593,7 @@ public class Probe extends Instrumentation {
                 if ("seed".equals(upgradeMode)) {
                     if (allApps.isChecked()) tap("모든 앱에서 동작", false);
                     tap("모든 앱에서 동작", false);
-                } else if (!"verify".equals(upgradeMode)) {
+                } else if (!"verify".equals(upgradeMode) && !"restored".equals(upgradeMode)) {
                     throw new AssertionError("Unknown upgrade test mode");
                 }
                 if (!find("모든 앱에서 동작").isChecked())
@@ -570,7 +609,21 @@ public class Probe extends Instrumentation {
                     checkScale(115);
                 }
                 if (!find("=다크").isChecked()) throw new AssertionError("Dark theme not retained");
-                tap("=번역", false);
+                if ("seed".equals(upgradeMode)) {
+                    selectLauncher(true, true);
+                } else if ("restored".equals(upgradeMode)) {
+                    verifyLauncher(".LauncherMain");
+                    if (!icon("메인 (청록 말풍선)").isSelected())
+                        throw new AssertionError("Launcher reset did not persist");
+                    report.putString("restored", "LAUNCHER_RESTORED_OK");
+                } else {
+                    verifyLauncher(".LauncherAlt1");
+                    if (!icon("대안 1 (주황)").isSelected())
+                        throw new AssertionError("Upgrade lost selected icon");
+                    selectLauncher(false, false);
+                    report.putString("alias", "LAUNCHER_UPGRADE_OK");
+                }
+                if (!"verify".equals(upgradeMode)) tap("=번역", false);
                 report.putString("result", "UPGRADE_SETTINGS_OK");
                 finish(Activity.RESULT_OK, report);
                 return;
@@ -1377,6 +1430,12 @@ public class Probe extends Instrumentation {
                 tap("번역 기록 저장", false);
                 report.putString("history", "CLEAR_WHILE_OFF_OK");
             }
+            shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+            find("=설정");
+            tap("=설정",false);
+            verifyLauncher(".LauncherMain");
+            selectLauncher(true, false);
+            report.putString("alias", "LAUNCHER_SWITCH_OK");
             report.putString("result","SHOP_CHECKS_OK");
             finish(Activity.RESULT_OK,report);
         } catch(Throwable t) {
