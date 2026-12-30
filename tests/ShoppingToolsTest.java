@@ -38,6 +38,9 @@ public class ShoppingToolsTest {
         assert " (27.94-33.02cm)".equals(ShoppingTools.unitSuffix("11-13英寸"));
         java.util.Map<String,String> t = ShoppingTools.parseTerms("购物车=카트\n笔=펜\n");
         for (String sep : new String[]{"至","—","–","－","−","~","～","-"}) {
+            String repeated = "１００ 斤 " + sep + " １２０ 斤";
+            assert "50-60kg".equals(ShoppingTools.unitOption(repeated)) : repeated;
+            assert " (50-60kg)".equals(ShoppingTools.unitSuffix("建议体重" + repeated));
             String weight = "１００ " + sep + " １２０斤";
             assert "50-60kg".equals(ShoppingTools.unitOption(weight)) : weight;
             assert " (50-60kg)".equals(ShoppingTools.unitSuffix("建议体重" + weight));
@@ -49,6 +52,21 @@ public class ShoppingToolsTest {
         assert "500-1,250g".equals(ShoppingTools.unitOption("1至2斤半"));
         for (String invalid : new String[]{"1斤半价","0至120斤","1,2至3斤","净重1斤","1斤装","1斤 2斤","100至"})
             assert ShoppingTools.unitOption(invalid) == null : invalid;
+        assert "27.94-33.02cm".equals(ShoppingTools.unitOption("11英寸至13英寸"));
+        assert "500ml-1L".equals(ShoppingTools.unitOption("500毫升~1000毫升"));
+        assert "500-1,250g".equals(ShoppingTools.unitOption("1斤至2斤半"));
+        assert "1,000-2,000g".equals(ShoppingTools.unitOption("1,000克-2,000克"));
+        assert " (50-60kg, 60-70kg)".equals(ShoppingTools.unitSuffix("100斤至120斤 120斤至140斤"));
+        assert " (1m, 20cm)".equals(ShoppingTools.unitSuffix("1米-20厘米"));
+        for (String bad : new String[]{"1米-20厘米", "1斤-2克", "1斤-2", "1斤 2斤", "1斤-2斤半价",
+                "1.2.3斤至2斤", "1斤至2,34斤", "0斤至2斤", "1斤至2斤至3斤", "1斤至2斤装"})
+            assert ShoppingTools.unitOption(bad) == null : bad;
+        java.util.List<String> repeatedRows = java.util.Arrays.asList("100斤至120斤","120斤至140斤");
+        String repeatedBlock = String.join("\n", repeatedRows);
+        assert ShoppingTools.splitOptions(repeatedBlock, repeatedRows, t, true, false);
+        assert !ShoppingTools.splitOptions(repeatedBlock, repeatedRows, t, false, true);
+        assert !ShoppingTools.splitOptions(repeatedBlock, repeatedRows,
+                ShoppingTools.parseTerms("100斤至120斤120斤至140斤=두 치수"), true, true);
         java.util.List<String> weights = java.util.Arrays.asList("100至120斤","120至140斤");
         String weightBlock = String.join("\n", weights);
         assert ShoppingTools.splitOptions(weightBlock,weights,t,true,false);
