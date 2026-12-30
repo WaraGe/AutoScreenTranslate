@@ -18,6 +18,14 @@ adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.L
 adb shell am instrument -w -e upgradeMode verify test.ast.fixture/.Probe | tee /tmp/verify-settings
 grep -q UPGRADE_SETTINGS_OK /tmp/verify-settings
 grep -q LAUNCHER_UPGRADE_OK /tmp/verify-settings
+# The probe loads app classes. Stop the app only after the probe exits,
+# otherwise Android also kills the dependent instrumentation process.
+adb shell am force-stop "$pkg"
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/.LauncherMain" | grep 'Status: ok'
+adb shell am instrument -w -e upgradeMode restored test.ast.fixture/.Probe | tee /tmp/restored-settings
+grep -q UPGRADE_SETTINGS_OK /tmp/restored-settings
+grep -q LAUNCHER_RESTORED_OK /tmp/restored-settings
+if adb logcat -b crash -d | grep -q "$pkg"; then exit 1; fi
 AST_FIXTURE_READY=1 bash tests/device.sh
 adb shell dumpsys package "$pkg" > /tmp/after.txt
 version=$(jq -r .version distribution/release.json)

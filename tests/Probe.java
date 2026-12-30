@@ -525,22 +525,9 @@ public class Probe extends Instrumentation {
             throw new AssertionError("Could not select " + name);
         SystemClock.sleep(1400);
         verifyLauncher(alternate ? ".LauncherAlt1" : ".LauncherMain");
-        if (previousRelease) return;
-        if (!alternate) {
-            // Reopen through the restored alias in a fresh task. The old task was
-            // launched through Alt1 and may close when Android disables that alias.
-            shell("am force-stop io.github.warage.autoscreentranslate");
-            shell("am start -W -a android.intent.action.MAIN"
-                    + " -c android.intent.category.LAUNCHER -n io.github.warage.autoscreentranslate/.LauncherMain");
-            // Wait for the cold launch transition before sending a coordinate tap.
-            SystemClock.sleep(2500);
-            find("=화면 번역");
-            tap("=설정", false);
-            find("=앱 설정");
-            checkScale(115);
-            if (!find("=다크").isChecked()) throw new AssertionError("Theme lost after launcher reset");
-        }
-        if (!icon(name).isSelected())
+        // The alias that started the task may close when it is disabled.
+        // Verify the restored main icon in the next cold process instead.
+        if (!previousRelease && alternate && !icon(name).isSelected())
             throw new AssertionError("Missing selected state for " + name);
     }
 
@@ -606,7 +593,7 @@ public class Probe extends Instrumentation {
                 if ("seed".equals(upgradeMode)) {
                     if (allApps.isChecked()) tap("모든 앱에서 동작", false);
                     tap("모든 앱에서 동작", false);
-                } else if (!"verify".equals(upgradeMode)) {
+                } else if (!"verify".equals(upgradeMode) && !"restored".equals(upgradeMode)) {
                     throw new AssertionError("Unknown upgrade test mode");
                 }
                 if (!find("모든 앱에서 동작").isChecked())
@@ -624,6 +611,11 @@ public class Probe extends Instrumentation {
                 if (!find("=다크").isChecked()) throw new AssertionError("Dark theme not retained");
                 if ("seed".equals(upgradeMode)) {
                     selectLauncher(true, true);
+                } else if ("restored".equals(upgradeMode)) {
+                    verifyLauncher(".LauncherMain");
+                    if (!icon("메인 (청록 말풍선)").isSelected())
+                        throw new AssertionError("Launcher reset did not persist");
+                    report.putString("restored", "LAUNCHER_RESTORED_OK");
                 } else {
                     verifyLauncher(".LauncherAlt1");
                     if (!icon("대안 1 (주황)").isSelected())
@@ -631,7 +623,7 @@ public class Probe extends Instrumentation {
                     selectLauncher(false, false);
                     report.putString("alias", "LAUNCHER_UPGRADE_OK");
                 }
-                tap("=번역", false);
+                if (!"verify".equals(upgradeMode)) tap("=번역", false);
                 report.putString("result", "UPGRADE_SETTINGS_OK");
                 finish(Activity.RESULT_OK, report);
                 return;
