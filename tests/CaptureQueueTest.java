@@ -81,6 +81,39 @@ public final class CaptureQueueTest {
         assert errors.start(after) == after;
         TranslationDispatch.start(() -> {}, () -> { throw new AssertionError("unexpected failure"); });
         assert errors.finish(after) == null;
+        CaptureQueue capture = new CaptureQueue();
+        CaptureQueue.Request lost = capture.schedule("shop", true);
+        assert capture.start(lost) == lost;
+        assert capture.isLatest(lost);
+        assert capture.expire(lost) == null;
+        assert !capture.current(lost, "shop", false);
+        assert !capture.retry(lost);
+        assert capture.start(lost) == null;
+        CaptureQueue.Request slowCapture = capture.schedule("shop", false);
+        assert capture.start(slowCapture) == slowCapture;
+        CaptureQueue.Request last = null;
+        for (int i = 0; i < 10; i++) {
+            capture.invalidate();
+            last = capture.schedule("shop", true);
+            assert capture.start(last) == null;
+        }
+        assert !capture.isLatest(slowCapture);
+        assert capture.expire(slowCapture) == last;
+        assert capture.start(last) == last;
+        assert capture.finish(slowCapture) == null;
+        assert capture.expire(slowCapture) == null;
+        assert capture.current(last, "shop", false);
+        assert capture.retry(last);
+        assert capture.expire(last) == null; // no active timer during retry delay
+        assert capture.start(last) == last;
+        CaptureQueue.Request debouncing = capture.schedule("other", false);
+        assert capture.expire(last) == null;
+        assert capture.start(debouncing) == debouncing;
+        assert capture.finish(debouncing) == null;
+        assert capture.expire(debouncing) == null;
+        assert capture.current(debouncing, "other", true);
+        System.out.println("Capture deadline recovery passed");
+
         CaptureQueue stalled = new CaptureQueue();
         CaptureQueue.Request old = stalled.schedule("shop", false);
         assert stalled.start(old) == old;

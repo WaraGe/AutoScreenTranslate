@@ -210,6 +210,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private final CaptureQueue queue = new CaptureQueue();
+    private static final long CAPTURE_OCR_TIMEOUT_MS = 10000L;
     private static final long TRANSLATION_TIMEOUT_MS = 8000L;
     private TranslationDispatch translating;
     private Runnable scheduled;
@@ -237,8 +238,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         pendingAutoRefresh = false;
         showingOriginal = false;
         queue.invalidate();
-        // Only detach after OCR has released the input bitmap. Capture and
-        // recognition still run one at a time and own their own cleanup.
+        // A pending screenshot or OCR still owns its own buffer. Its deadline
+        // must stay armed even when a newer request is queued.
         if (translating != null) translating.cancel();
         waitingForModel = null;
         if (scheduled != null) handler.removeCallbacks(scheduled);
@@ -440,7 +441,11 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private void finish(CaptureQueue.Request r) {
-        CaptureQueue.Request next = queue.finish(r);
+        handler.removeCallbacksAndMessages(r);
+        resumeCapture(queue.finish(r));
+    }
+
+    private void resumeCapture(CaptureQueue.Request next) {
         if (next != null) handler.post(() -> begin(next));
     }
 
@@ -449,6 +454,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             finish(r);
             return;
         }
+        handler.removeCallbacksAndMessages(r);
         scheduled = () -> begin(r);
         handler.postDelayed(scheduled, 550);
     }
@@ -468,10 +474,22 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 dock.getLocationOnScreen(pos);
                 dockBounds.set(pos[0], pos[1], pos[0] + dock.getWidth(), pos[1] + dock.getHeight());
             }
+            // Bind the timer to this request, never to a mutable current field.
+            // Late callbacks still close their buffers but cannot publish text.
+            handler.postDelayed(() -> {
+                boolean notify = r.manual && queue.isLatest(r) && connected && !screenPaused;
+                resumeCapture(queue.expire(r));
+                if (notify) Toast.makeText(this, "화면 인식 시간이 초과됐어요. 다시 시도해 주세요.",
+                        Toast.LENGTH_SHORT).show();
+            }, r, CAPTURE_OCR_TIMEOUT_MS);
             takeScreenshot(Display.DEFAULT_DISPLAY, bg, new TakeScreenshotCallback() {
                 @Override public void onSuccess(ScreenshotResult result) {
                     Bitmap copy = null;
                     try (HardwareBuffer buffer = result.getHardwareBuffer()) {
+                        if (!queue.isLatest(r)) {
+                            handler.post(() -> finish(r));
+                            return;
+                        }
                         Bitmap hw = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
                         if (hw != null) {
                             try { copy = hw.copy(Bitmap.Config.ARGB_8888, !dockBounds.isEmpty()); }
@@ -542,7 +560,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 if (tile != null) recheckColor(r, blocks, index, tile, invScale, left, top);
                 else translateBlocks(r, blocks, invScale, left, top);
             });
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | OutOfMemoryError e) {
             input.recycle();
             finish(r);
         }
@@ -632,6 +650,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private void translateBlocks(CaptureQueue.Request request, List<Region> blocks, float invScale, int left, int top) {
+        // Translation has a separate deadline and does not own OCR buffers.
+        handler.removeCallbacksAndMessages(request);
         if (blocks.isEmpty()) { finish(request); return; }
         boolean convert = Prefs.priceConvert(this);
         boolean glossary = Prefs.glossary(this);

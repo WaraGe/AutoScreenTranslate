@@ -143,6 +143,31 @@ public class Probe extends Instrumentation {
         });
         if (!"readyfallbackdone".contentEquals(events)) throw new AssertionError("Lost frame " + events);
     }
+    // Exercise the installed queue with an intentionally missing OCR callback.
+    // No live screenshot or artificial delay is needed to deliver the timeout.
+    void verifyCaptureDeadline(ClassLoader loader) throws Exception {
+        Class<?> type = loader.loadClass("io.github.warage.autoscreentranslate.CaptureQueue");
+        java.lang.reflect.Constructor<?> ctor = type.getDeclaredConstructor();
+        ctor.setAccessible(true);
+        Object queue = ctor.newInstance();
+        java.lang.reflect.Method schedule = type.getDeclaredMethod("schedule", String.class, boolean.class);
+        Class<?> request = schedule.getReturnType();
+        java.lang.reflect.Method start = type.getDeclaredMethod("start", request);
+        java.lang.reflect.Method expire = type.getDeclaredMethod("expire", request);
+        java.lang.reflect.Method finish = type.getDeclaredMethod("finish", request);
+        java.lang.reflect.Method latest = type.getDeclaredMethod("isLatest", request);
+        for (java.lang.reflect.Method m : new java.lang.reflect.Method[]{schedule,start,expire,finish,latest})
+            m.setAccessible(true);
+        Object lost = schedule.invoke(queue, "fixture", false);
+        if (start.invoke(queue, lost) != lost) throw new AssertionError("Capture did not start");
+        Object next = schedule.invoke(queue, "fixture", true);
+        if (start.invoke(queue, next) != null || (Boolean) latest.invoke(queue, lost)
+                || expire.invoke(queue, lost) != next || start.invoke(queue, next) != next
+                || finish.invoke(queue, lost) != null || !(Boolean) latest.invoke(queue, next))
+            throw new AssertionError("Stalled OCR blocked its replacement");
+        expire.invoke(queue, next);
+        if ((Boolean) latest.invoke(queue, next)) throw new AssertionError("Late frame accepted");
+    }
     void assertManualResultCleared() {
         find("译→한 OFF");
         visible = new StringBuilder();
@@ -260,6 +285,8 @@ public class Probe extends Instrumentation {
                 finish(Activity.RESULT_OK, report);
                 return;
             }
+            verifyCaptureDeadline(targetContext.getClassLoader());
+            report.putString("captureDeadline", "CAPTURE_DEADLINE_OK");
             verifyTranslationDeadline(targetContext.getClassLoader());
             report.putString("deadline", "TRANSLATION_DEADLINE_OK");
             Class<?> bitmapClass = targetContext.getClassLoader().loadClass(
