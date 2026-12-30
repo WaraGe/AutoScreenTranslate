@@ -56,6 +56,15 @@ public class ShoppingToolsTest {
         assert !ShoppingTools.splitOptions(weightBlock,weights,
                 ShoppingTools.parseTerms("100至120斤120至140斤=두 옵션"),true,true);
         assert !ShoppingTools.splitOptions("100至\n120斤",java.util.Arrays.asList("100至","120斤"),t,true,true);
+        for (String raw : new String[]{"100至120厅", "100120", "100至120"}) {
+            assert ShoppingTools.retryWeight(raw, "120至140斤");
+            assert "100至120斤".equals(ShoppingTools.verifiedWeight(raw, "100至120斤"));
+            for (String wrong : new String[]{null, raw, "100至125斤", "100至120克", "100至120斤装"})
+                assert ShoppingTools.verifiedWeight(raw, wrong) == null;
+        }
+        assert !ShoppingTools.retryWeight("100120", "200至220斤");
+        assert !ShoppingTools.retryWeight("100120", "120至140克");
+        assert !ShoppingTools.retryWeight("100号120", "120至140斤");
         for (String price : new String[]{"299元","￥ ２９９","299人民币","人民币299","299块钱"})
             assert "".equals(ShoppingTools.priceCaption(price,t,false)) : price;
         for (String range : new String[]{"99-199元","99 元 至 199 元","¥99～199","￥９９－１９９元",

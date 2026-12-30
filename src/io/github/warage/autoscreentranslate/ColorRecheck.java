@@ -11,8 +11,14 @@ final class ColorRecheck implements Runnable, Consumer<String> {
     private static final long TIMEOUT_MS = 3500L;
     private final Handler handler;
     private Consumer<String> deliver;
+    private final String weight;
 
     ColorRecheck(Handler handler, Consumer<String> deliver) {
+        this(handler, deliver, null);
+    }
+
+    ColorRecheck(Handler handler, Consumer<String> deliver, String weight) {
+        this.weight = weight;
         this.handler = handler;
         this.deliver = deliver;
         handler.postDelayed(this, TIMEOUT_MS);
@@ -26,6 +32,10 @@ final class ColorRecheck implements Runnable, Consumer<String> {
         // Release the service and first-pass text even if ML Kit never replies.
         deliver = null;
         handler.removeCallbacks(this);
+        if (weight != null) {
+            callback.accept(ShoppingTools.verifiedWeight(weight, text));
+            return;
+        }
         String color = text == null ? null : ShoppingTools.normalizeKey(text);
         callback.accept(color != null && ShoppingTools.knownColor(color) ? color : null);
     }

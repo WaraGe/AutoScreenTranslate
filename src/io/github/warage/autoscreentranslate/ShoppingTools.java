@@ -289,6 +289,28 @@ final class ShoppingTools {
         return m.matches() ? convertedQuantity(m) : null;
     }
 
+    // A second OCR pass may recover dropped characters. Never infer the
+    // missing separator or unit from neighbouring numbers alone.
+    static boolean retryWeight(String suspect, String other) {
+        if (suspect.length() > 32 || other.length() > 32) return false;
+        String good = normalize(other).trim();
+        Matcher m = UNIT.matcher(good);
+        if (!m.matches() || m.group(2) == null || !"斤".equals(m.group(3))
+                || m.group(4) != null || convertedQuantity(m) == null) return false;
+        String raw = normalize(suspect).replace(" ", "");
+        return raw.matches("[0-9]{2,3}" + SEPARATOR + "?[0-9]{2,3}厅?")
+                && (raw.startsWith(m.group(2)) || raw.replace("厅", "").endsWith(m.group(1)));
+    }
+
+    static String verifiedWeight(String first, String second) {
+        if (second == null || second.length() > 32) return null;
+        String text = normalize(second).trim();
+        Matcher m = UNIT.matcher(text);
+        if (!m.matches() || m.group(2) == null || !"斤".equals(m.group(3))
+                || m.group(4) != null || convertedQuantity(m) == null) return null;
+        return normalize(first).replaceAll("[^0-9]", "").equals(m.group(1) + m.group(2)) ? text : null;
+    }
+
     private static String convertedQuantity(Matcher m) {
         double lo = parseNum(m.group(1));
         double half = m.group(4) == null ? 0 : 0.5;
