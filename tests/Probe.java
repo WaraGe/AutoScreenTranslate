@@ -544,6 +544,28 @@ public class Probe extends Instrumentation {
             }
             report.putString("smallColors", "SMALL_COLORS_OK");
             report.putString("colors", "COLOR_ROWS_OK");
+            // Verify actual OCR, offline captions and two independent comparison rows.
+            runOnMainSync(() -> {
+                android.widget.TextView options = Changing.option.get();
+                options.setTextSize(38);
+                options.setText("原价399元\n到手价299元");
+            });
+            SystemClock.sleep(1500);
+            tap("译→한 OFF",true);
+            find("원문");
+            tap("비교",false);
+            find("비교 항목 선택");
+            int offerRows = 0;
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo w : ui.getWindows()) {
+                offerRows += countOptions(w.getRoot());
+                lookup(w.getRoot(), "=<scan>");
+            }
+            if (offerRows != 2 || visible.indexOf("정가 ≈75,810원") < 0
+                    || visible.indexOf("실구매가 ≈56,810원") < 0)
+                throw new AssertionError("Price captions missing from comparison rows: " + visible);
+            tap("닫기",false);
+            report.putString("offers", "OFFER_ROWS_OK");
             shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
             find("AutoScreenTranslate");
             shell("am start -W -n test.ast.fixture/.Single");

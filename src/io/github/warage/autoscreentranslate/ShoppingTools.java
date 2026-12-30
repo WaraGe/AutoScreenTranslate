@@ -133,6 +133,22 @@ final class ShoppingTools {
             + "\\s*[-~～–—至]\\s*" + AMOUNT + "(?![A-Za-z0-9])");
     private static final Pattern PRICE = Pattern.compile("(?<![0-9.,])" + AMOUNT);
 
+    // Only a complete single price (optionally preceded by an exact
+    // shopping term) is safe to render without translating the whole line.
+    // Empty caption means price alone. Null retains the ML path for prose.
+    static String priceCaption(String src, Map<String,String> personal, boolean glossary) {
+        if (src.length() > 96 || !looksLikePrice(src)) return null;
+        String text = normalize(src).trim();
+        Matcher m = PRICE.matcher(text);
+        if (!m.find() || m.end() != text.length()
+                || (m.group(1) == null && m.group(4) == null)) return null;
+        if (m.start() == 0) return "";
+        if (!glossary) return null;
+        String key = text.substring(0, m.start()).trim();
+        if (key.endsWith("：") || key.endsWith(":")) key = key.substring(0, key.length() - 1);
+        return translateTerm(key, personal);
+    }
+
     static boolean shortColor(String text) {
         String key = normalizeKey(text);
         return key.length() == 2 && key.charAt(1) == '色'
@@ -148,21 +164,18 @@ final class ShoppingTools {
     static boolean splitOptions(String block, java.util.List<String> lines,
                                 Map<String,String> personal, boolean convert) {
         if (lines.size() < 2 || translateTerm(block, personal) != null) return false;
-        boolean hasTerm = false;
         boolean allColors = true, knownColorPresent = false, allRecognized = true;
         StringBuilder joined = new StringBuilder();
         for (String line : lines) {
             joined.append(line);
             allColors &= shortColor(line);
             knownColorPresent |= knownColor(line);
-            if (translateTerm(line, personal) != null) {
-                hasTerm = true;
-            } else if (!convert || line.length() > 64 || !looksLikePrice(line)
-                    || !PRICE.matcher(normalize(line.trim())).matches()) {
+            if (translateTerm(line, personal) == null
+                    && (!convert || priceCaption(line, personal, true) == null)) {
                 allRecognized = false;
             }
         }
-        return ((hasTerm && allRecognized) || (allColors && knownColorPresent))
+        return (allRecognized || (allColors && knownColorPresent))
                 && normalizeKey(block).equals(normalizeKey(joined.toString()));
     }
 
