@@ -31,18 +31,22 @@ final class CaptureBitmap {
     // One bounded OCR tile, independent of the screen bitmap. Include a
     // little surrounding space to avoid cutting off strokes at the box edge.
     static Bitmap colorTile(Bitmap input, android.graphics.Rect box) {
+        return optionTile(input, box, 160, 480);
+    }
+
+    static Bitmap optionTile(Bitmap input, Rect box, int targetHeight, int maxWidth) {
         android.graphics.Rect src = new android.graphics.Rect(box);
         int margin = Math.max(2, src.height() / 12);
         src.inset(-margin, -margin);
         if (!src.intersect(0, 0, input.getWidth(), input.getHeight())) return null;
-        int width = Math.round(160f * src.width() / src.height());
-        if (width < 96 || width > 480) return null;
+        int width = Math.round((float) targetHeight * src.width() / src.height());
+        if (width < 96 || width > maxWidth) return null;
         Bitmap tile = null;
         try {
-            tile = Bitmap.createBitmap(width + 64, 224, Bitmap.Config.ARGB_8888);
+            tile = Bitmap.createBitmap(width + 64, targetHeight + 64, Bitmap.Config.ARGB_8888);
             android.graphics.Canvas canvas = new android.graphics.Canvas(tile);
             canvas.drawColor(android.graphics.Color.WHITE);
-            canvas.drawBitmap(input, src, new android.graphics.Rect(32, 32, 32 + width, 192),
+            canvas.drawBitmap(input, src, new android.graphics.Rect(32, 32, 32 + width, 32 + targetHeight),
                     new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
             return tile;
         } catch (RuntimeException | OutOfMemoryError ignored) {

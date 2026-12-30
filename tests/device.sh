@@ -59,6 +59,7 @@ if [[ "${AST_TABLET:-0}" != 1 ]]; then
 fi
 grep -q MODEL_RECOVERY_OK /tmp/probe
 grep -q PRICE_RANGE_ROWS_OK /tmp/probe
+grep -q WEIGHT_RANGE_ROWS_OK /tmp/probe
 grep -q COLOR_DEADLINE_OK /tmp/probe
 grep -q SHOP_CHECKS_OK /tmp/probe
 grep -q UPDATE_ASSET_OK /tmp/probe

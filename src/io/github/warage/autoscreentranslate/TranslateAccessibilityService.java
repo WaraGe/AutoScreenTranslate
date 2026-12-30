@@ -612,13 +612,25 @@ public class TranslateAccessibilityService extends AccessibilityService {
                         retryCapture(r);
                         return;
                     }
-                    blocks = collectRegions(task.getResult(), invScale, height, top, crop);
-                    if (r.manual && Prefs.glossary(this)) {
+                    blocks = collectRegions(task.getResult(), invScale, height, top, crop, r.manual);
+                    if (r.manual) {
+                        for (int i = 0; i < blocks.size(); i++) {
+                            Region block = blocks.get(i);
+                            if (block.retry == null) continue;
+                            index = i;
+                            Rect box = new Rect(block.retry.bounds);
+                            // Include the final glyph even when the first pass dropped it.
+                            box.right = Math.max(box.right, block.peer.bounds.right);
+                            tile = CaptureBitmap.optionTile(input, box, 92, 900);
+                            break;
+                        }
+                    }
+                    if (tile == null && r.manual && Prefs.glossary(this)) {
                         index = colorToCheck(blocks);
                         if (index >= 0) tile = CaptureBitmap.colorTile(input, blocks.get(index).bounds);
                     }
                 } finally { input.recycle(); }
-                if (tile != null) recheckColor(r, blocks, index, tile, invScale, left, top);
+                if (tile != null) recheckOption(r, blocks, index, tile, invScale, left, top);
                 else translateBlocks(r, blocks, invScale, left, top);
             });
         } catch (RuntimeException | OutOfMemoryError e) {
@@ -631,6 +643,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private static final class Region {
         final String text;
         final Rect bounds;
+        Region retry, peer;
         Region(String text, Rect bounds) {
             this.text = text;
             this.bounds = bounds;
@@ -644,7 +657,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         return center >= screenH * 0.05f && center <= screenH * 0.92f;
     }
 
-    private List<Region> collectRegions(Text text, float invScale, int screenH, int top, boolean crop) {
+    private List<Region> collectRegions(Text text, float invScale, int screenH, int top, boolean crop, boolean manual) {
         List<Region> blocks = new ArrayList<>();
         boolean convert = Prefs.priceConvert(this);
         boolean glossary = Prefs.glossary(this);
@@ -667,6 +680,26 @@ public class TranslateAccessibilityService extends AccessibilityService {
                             blocks.add(new Region(parts.get(i), bounds));
                     }
                     continue;
+                }
+                // Keep the original block intact unless a bounded crop confirms
+                // the same digits plus a complete range and unit.
+                if (manual && convert && parts.size() == 2
+                        && (!glossary || ShoppingTools.translateTerm(s, terms) == null)
+                        && inArea(block.getBoundingBox(), excludeEdges, invScale, screenH, top)) {
+                    int bad = ShoppingTools.retryWeight(parts.get(0), parts.get(1)) ? 0
+                            : ShoppingTools.retryWeight(parts.get(1), parts.get(0)) ? 1 : -1;
+                    if (bad >= 0 && (!glossary || ShoppingTools.translateTerm(parts.get(bad), terms) == null)) {
+                        Rect a = lines.get(bad).getBoundingBox(), b = lines.get(1 - bad).getBoundingBox();
+                        if (Math.abs(a.left - b.left) < a.height() && !Rect.intersects(a, b)
+                                && inArea(a, excludeEdges, invScale, screenH, top)
+                                && inArea(b, excludeEdges, invScale, screenH, top)) {
+                            Region original = new Region(s, block.getBoundingBox());
+                            original.retry = new Region(parts.get(bad), a);
+                            original.peer = new Region(parts.get(1 - bad), b);
+                            blocks.add(original);
+                            continue;
+                        }
+                    }
                 }
             }
             if (s.isEmpty() || !inArea(block.getBoundingBox(), excludeEdges, invScale, screenH, top)) continue;
@@ -693,17 +726,23 @@ public class TranslateAccessibilityService extends AccessibilityService {
         return known ? candidate : -1;
     }
 
-    private void recheckColor(CaptureQueue.Request request, List<Region> blocks, int index,
+    private void recheckOption(CaptureQueue.Request request, List<Region> blocks, int index,
                               Bitmap tile, float invScale, int left, int top) {
         // The main OCR result is ready. A slow refinement must not discard it
         // at the original capture deadline or delay a newer screen.
         handler.removeCallbacksAndMessages(request);
-        ColorRecheck check = new ColorRecheck(handler, color -> {
+        Region original = blocks.get(index);
+        ColorRecheck check = new ColorRecheck(handler, corrected -> {
             colorRecheck = null;
             if (!queue.isLatest(request) || !safeScreen(request)) { finish(request); return; }
-            if (color != null) blocks.set(index, new Region(color, blocks.get(index).bounds));
+            if (corrected != null && original.retry == null) {
+                blocks.set(index, new Region(corrected, original.bounds));
+            } else if (corrected != null && blocks.size() < MAX_BLOCKS) {
+                blocks.set(index, new Region(corrected, original.retry.bounds));
+                blocks.add(original.peer.bounds.top < original.retry.bounds.top ? index : index + 1, original.peer);
+            }
             translateBlocks(request, blocks, invScale, left, top);
-        });
+        }, original.retry == null ? null : original.retry.text);
         colorRecheck = check;
         try {
             recognizer.process(InputImage.fromBitmap(tile, 0)).addOnCompleteListener(task -> {
@@ -739,13 +778,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
             r.offset(left, top);
             String price = convert
                     ? ShoppingTools.priceLabel(src, Prefs.cnyRate(this)) : null;
-            String unit = convert ? ShoppingTools.unitSuffix(src) : "";
             String gloss = glossary ? ShoppingTools.translateTerm(src, terms) : null;
             if (!containsCjk(src) && price == null && gloss == null) {
                 history.put(src, src);
                 continue;
             }
             String caption = gloss;
+            if (caption == null && convert && price == null)
+                caption = ShoppingTools.unitOption(src);
             if (caption == null && price != null)
                 caption = ShoppingTools.priceCaption(src, terms, glossary);
             if (caption != null || (price != null && !containsCjk(src))) {
@@ -755,6 +795,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 history.put(src, label);
                 continue;
             }
+            String unit = convert ? ShoppingTools.unitSuffix(src) : "";
             String cached = cache.get(src);
             if (cached != null) {
                 String label = cached + unit

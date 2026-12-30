@@ -37,6 +37,34 @@ public class ShoppingToolsTest {
         assert " (32.26cm)".equals(ShoppingTools.unitSuffix("12.7英寸"));
         assert " (27.94-33.02cm)".equals(ShoppingTools.unitSuffix("11-13英寸"));
         java.util.Map<String,String> t = ShoppingTools.parseTerms("购物车=카트\n笔=펜\n");
+        for (String sep : new String[]{"至","—","–","－","−","~","～","-"}) {
+            String weight = "１００ " + sep + " １２０斤";
+            assert "50-60kg".equals(ShoppingTools.unitOption(weight)) : weight;
+            assert " (50-60kg)".equals(ShoppingTools.unitSuffix("建议体重" + weight));
+            assert "".equals(ShoppingTools.unitSuffix("1,2 " + sep + " 3斤"));
+        }
+        assert "27.94-33.02cm".equals(ShoppingTools.unitOption("11–13英寸"));
+        assert "500ml-1L".equals(ShoppingTools.unitOption("500至1000毫升"));
+        assert "750g".equals(ShoppingTools.unitOption("1斤半"));
+        assert "500-1,250g".equals(ShoppingTools.unitOption("1至2斤半"));
+        for (String invalid : new String[]{"1斤半价","0至120斤","1,2至3斤","净重1斤","1斤装","1斤 2斤","100至"})
+            assert ShoppingTools.unitOption(invalid) == null : invalid;
+        java.util.List<String> weights = java.util.Arrays.asList("100至120斤","120至140斤");
+        String weightBlock = String.join("\n", weights);
+        assert ShoppingTools.splitOptions(weightBlock,weights,t,true,false);
+        assert !ShoppingTools.splitOptions(weightBlock,weights,t,false,true);
+        assert !ShoppingTools.splitOptions(weightBlock,weights,
+                ShoppingTools.parseTerms("100至120斤120至140斤=두 옵션"),true,true);
+        assert !ShoppingTools.splitOptions("100至\n120斤",java.util.Arrays.asList("100至","120斤"),t,true,true);
+        for (String raw : new String[]{"100至120厅", "100120", "100至120"}) {
+            assert ShoppingTools.retryWeight(raw, "120至140斤");
+            assert "100至120斤".equals(ShoppingTools.verifiedWeight(raw, "100至120斤"));
+            for (String wrong : new String[]{null, raw, "100至125斤", "100至120克", "100至120斤装"})
+                assert ShoppingTools.verifiedWeight(raw, wrong) == null;
+        }
+        assert !ShoppingTools.retryWeight("100120", "200至220斤");
+        assert !ShoppingTools.retryWeight("100120", "120至140克");
+        assert !ShoppingTools.retryWeight("100号120", "120至140斤");
         for (String price : new String[]{"299元","￥ ２９９","299人民币","人民币299","299块钱"})
             assert "".equals(ShoppingTools.priceCaption(price,t,false)) : price;
         for (String range : new String[]{"99-199元","99 元 至 199 元","¥99～199","￥９９－１９９元",

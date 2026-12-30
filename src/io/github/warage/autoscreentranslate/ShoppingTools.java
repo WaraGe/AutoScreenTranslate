@@ -197,7 +197,8 @@ final class ShoppingTools {
             allColors &= shortColor(line);
             knownColorPresent |= knownColor(line);
             if (!capacityOption(line) && (!glossary || translateTerm(line, personal) == null)
-                    && (!convert || priceCaption(line, personal, glossary) == null)) {
+                    && (!convert || (priceCaption(line, personal, glossary) == null
+                            && unitOption(line) == null))) {
                 allRecognized = false;
             }
         }
@@ -277,8 +278,45 @@ final class ShoppingTools {
     // 平方米/厘米/毫米 win over 米. Optional range: "1-2斤", "500~1000克".
     private static final Pattern UNIT = Pattern.compile(
             "(?<![0-9.,])((?:[0-9]{1,3}(?:,[0-9]{3})++|[0-9]++)(?:\\.[0-9]+)?)(?![0-9]|[.,][0-9])"
-            + "(?:\\s*[-~～]\\s*((?:[0-9]{1,3}(?:,[0-9]{3})++|[0-9]++)(?:\\.[0-9]+)?)(?![0-9]|[.,][0-9]))?"
+            + "(?:\\s*" + SEPARATOR + "\\s*((?:[0-9]{1,3}(?:,[0-9]{3})++|[0-9]++)(?:\\.[0-9]+)?)(?![0-9]|[.,][0-9]))?"
             + "\\s*(千克|公斤|克|毫升|升|平方米|厘米|毫米|米|英寸|斤|两)(?:\\s*(半)(?!价))?");
+
+    // A complete standalone quantity needs no translation model. Leave
+    // captions, mixed prose and partial OCR matches on the normal path.
+    static String unitOption(String src) {
+        if (src.length() > 96) return null;
+        Matcher m = UNIT.matcher(normalize(src).trim());
+        return m.matches() ? convertedQuantity(m) : null;
+    }
+
+    // A second OCR pass may recover dropped characters. Never infer the
+    // missing separator or unit from neighbouring numbers alone.
+    static boolean retryWeight(String suspect, String other) {
+        if (suspect.length() > 32 || other.length() > 32) return false;
+        String good = normalize(other).trim();
+        Matcher m = UNIT.matcher(good);
+        if (!m.matches() || m.group(2) == null || !"斤".equals(m.group(3))
+                || m.group(4) != null || convertedQuantity(m) == null) return false;
+        String raw = normalize(suspect).replace(" ", "");
+        return raw.matches("[0-9]{2,3}" + SEPARATOR + "?[0-9]{2,3}厅?")
+                && (raw.startsWith(m.group(2)) || raw.replace("厅", "").endsWith(m.group(1)));
+    }
+
+    static String verifiedWeight(String first, String second) {
+        if (second == null || second.length() > 32) return null;
+        String text = normalize(second).trim();
+        Matcher m = UNIT.matcher(text);
+        if (!m.matches() || m.group(2) == null || !"斤".equals(m.group(3))
+                || m.group(4) != null || convertedQuantity(m) == null) return null;
+        return normalize(first).replaceAll("[^0-9]", "").equals(m.group(1) + m.group(2)) ? text : null;
+    }
+
+    private static String convertedQuantity(Matcher m) {
+        double lo = parseNum(m.group(1));
+        double half = m.group(4) == null ? 0 : 0.5;
+        return m.group(2) == null ? convert(lo + half, m.group(3))
+                : convertRange(lo, parseNum(m.group(2)) + half, m.group(3));
+    }
 
     /**
      * Append unit conversions found in the block, e.g.
@@ -293,22 +331,8 @@ final class ShoppingTools {
         java.util.Set<String> seen = new java.util.HashSet<>();
         while (m.find() && count < 4) {
             // Do not mistake the end of a malformed range for a single quantity.
-            int before = m.start() - 1;
-            while (before >= 0 && Character.isWhitespace(text.charAt(before))) before--;
-            if (before >= 0 && "-~～".indexOf(text.charAt(before)) >= 0) {
-                before--;
-                while (before >= 0 && Character.isWhitespace(text.charAt(before))) before--;
-                if (before >= 0 && "0123456789.,".indexOf(text.charAt(before)) >= 0) continue;
-            }
-            String unit = m.group(3);
-            double lo = parseNum(m.group(1));
-            boolean half = m.group(4) != null;
-            String conv;
-            if (m.group(2) != null) {
-                conv = convertRange(lo, parseNum(m.group(2)) + (half ? 0.5 : 0), unit);
-            } else {
-                conv = convert(lo + (half ? 0.5 : 0), unit);
-            }
+            if (RANGE_LEFT.matcher(text).region(Math.max(0, m.start() - 4), m.start()).find()) continue;
+            String conv = convertedQuantity(m);
             if (conv == null || !seen.add(conv)) continue;
             out.append(count == 0 ? " (" : ", ").append(conv);
             count++;
