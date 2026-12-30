@@ -649,9 +649,12 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
                 continue;
             }
-            if (gloss != null || (price != null && !containsCjk(src))) {
-                String label = gloss != null ? gloss : price;
-                if (gloss != null && price != null) label = gloss + " " + price;
+            String caption = gloss;
+            if (caption == null && price != null)
+                caption = ShoppingTools.priceCaption(src, terms, glossary);
+            if (caption != null || (price != null && !containsCjk(src))) {
+                String label = caption == null || caption.isEmpty() ? price
+                        : price == null ? caption : caption + " " + price;
                 labels.add(new OverlayLabelsView.Label(r, label));
                 history.put(src, label);
                 if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
@@ -664,35 +667,39 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 labels.add(new OverlayLabelsView.Label(r, label));
                 history.put(src, label);
                 if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
-            } else if (!modelReady) {
-                waitingForModel = request;
-                ensureModel();
-                String local = ((price == null ? "" : price) + unit).trim();
-                if (!local.isEmpty()) {
-                    labels.add(new OverlayLabelsView.Label(r, local));
-                    history.put(src, local);
-                }
-                if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
             } else {
+                // A failed ML task must not drop a locally converted price or unit.
+                Runnable fallback = () -> {
+                    String local = ((price == null ? "" : price) + unit).trim();
+                    if (!local.isEmpty() && queue.current(request, currentPackage, Prefs.enabled(this))) {
+                        labels.add(new OverlayLabelsView.Label(r, local));
+                        history.put(src, local);
+                    }
+                    if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
+                };
+                if (!modelReady) {
+                    waitingForModel = request;
+                    ensureModel();
+                    fallback.run();
+                    continue;
+                }
                 TranslationDispatch.start(() -> {
                     inFrame.computeIfAbsent(src, translator::translate)
-                        .addOnSuccessListener(ko -> {
-                            if (!queue.current(request, currentPackage, Prefs.enabled(this))) return;
-                            cache.put(src, ko);
-
-                            String label = ko + unit
-                                    + (price != null ? " " + price : "");
-                            history.put(src, label);
-                            synchronized (labels) {
+                        .addOnCompleteListener(task -> {
+                            if (!task.isSuccessful() || task.getResult() == null || task.getResult().trim().isEmpty()) {
+                                fallback.run();
+                                return;
+                            }
+                            if (queue.current(request, currentPackage, Prefs.enabled(this))) {
+                                String ko = task.getResult();
+                                cache.put(src, ko);
+                                String label = ko + unit + (price != null ? " " + price : "");
+                                history.put(src, label);
                                 labels.add(new OverlayLabelsView.Label(r, label));
                             }
-                        })
-                        .addOnCompleteListener(t -> {
                             if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
                         });
-                }, () -> {
-                    if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
-                });
+                }, fallback);
             }
         }
     }

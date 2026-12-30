@@ -36,6 +36,23 @@ public class ShoppingToolsTest {
         assert " (32.26cm)".equals(ShoppingTools.unitSuffix("12.7英寸"));
         assert " (27.94-33.02cm)".equals(ShoppingTools.unitSuffix("11-13英寸"));
         java.util.Map<String,String> t = ShoppingTools.parseTerms("购物车=카트\n笔=펜\n");
+        for (String price : new String[]{"299元","￥ ２９９","299人民币","人民币299","299块钱"})
+            assert "".equals(ShoppingTools.priceCaption(price,t,false)) : price;
+        assert "정가".equals(ShoppingTools.priceCaption("原价： 399 元",t,true));
+        assert "실구매가".equals(ShoppingTools.priceCaption("到 手 价 ￥２９９",t,true));
+        assert "쿠폰 적용가".equals(ShoppingTools.priceCaption("券后价:299.00元",t,true));
+        assert "카트".equals(ShoppingTools.priceCaption("购物车 299元",t,true));
+        assert ShoppingTools.priceCaption("原价399元",t,false)==null;
+        for (String invalid : new String[]{"原价299","原价299元起","满200减20元","不满299元",
+                "299元 399元","99-199元","定金100元尾款300元","运费另付10元","12GB+256GB"})
+            assert ShoppingTools.priceCaption(invalid,t,true)==null : invalid;
+        java.util.List<String> offers = java.util.Arrays.asList("原价399元","到手价299元");
+        String offerBlock = "原价399元\n到手价299元";
+        assert ShoppingTools.splitOptions(offerBlock,offers,t,true);
+        assert !ShoppingTools.splitOptions(offerBlock,offers,t,false);
+        assert !ShoppingTools.splitOptions(offerBlock,offers,ShoppingTools.parseTerms("原价399元到手价299元=할인"),true);
+        assert ShoppingTools.splitOptions("299元\n399元",java.util.Arrays.asList("299元","399元"),t,true);
+        assert !ShoppingTools.splitOptions("299元\n399元起",java.util.Arrays.asList("299元","399元起"),t,true);
         assert "카트".equals(ShoppingTools.translateTerm("购 物车",t));
         assert "펜".equals(ShoppingTools.translateTerm("笔",t));
         assert "미개봉".equals(ShoppingTools.translateTerm("未拆封",t));

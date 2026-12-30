@@ -1,7 +1,7 @@
 {
-  "version": "0.2.23",
-  "run": 52634129218,
-  "source": "f1e29ab06985009d5035f2920e0d602525ca79da",
-  "base": "4f79c40dbbc068253a0c76005a11f0671a53e821a70d84062dd94e34d5ac2320",
-  "sha256": "6eaa7a9afb5de3208f801e15da28c0b4c15de227329cdbc9796b7750e2b1c995"
+  "version": "0.2.24",
+  "run": 52643283844,
+  "source": "040eea9ef19bd9bc6afb272ecb590eef34a92f1c",
+  "base": "07bfc136b562498e636c1ff5f6566119cfa70b7ac878abc3cf12b2c7482ef46c",
+  "sha256": "82ec3e8391ed8331a87ee44cdaab9d86f9efcbd67ae899c104f6a23e79802034"
 }
