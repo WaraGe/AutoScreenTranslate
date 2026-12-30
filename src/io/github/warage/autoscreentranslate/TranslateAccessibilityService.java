@@ -65,6 +65,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private final LruCache<String, String> cache = new LruCache<>(300);
 
     private TextRecognizer recognizer;
+    private ColorRecheck colorRecheck;
     private Translator translator;
     private java.util.Map<String,String> terms = java.util.Collections.emptyMap();
     private void readTerms() {
@@ -155,8 +156,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         bg = Executors.newSingleThreadExecutor();
         Prefs.of(this).registerOnSharedPreferenceChangeListener(settings);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        recognizer = TextRecognition.getClient(
-                new ChineseTextRecognizerOptions.Builder().build());
+        ensureRecognizer();
         cancelModelAttempt();
         modelReady = false;
         retryAfter = 0;
@@ -178,6 +178,28 @@ public class TranslateAccessibilityService extends AccessibilityService {
         screenPaused = false;
         if (displayAvailable()) syncOverlayPermission();
         else pauseScreen();
+    }
+
+    // An unavailable OCR runtime must not take the accessibility service down.
+    // Retry initialization on the next eligible request before copying any pixels.
+    private boolean ensureRecognizer() {
+        if (recognizer == null) {
+            try {
+                recognizer = TextRecognition.getClient(
+                        new ChineseTextRecognizerOptions.Builder().build());
+            } catch (RuntimeException | OutOfMemoryError unavailable) {
+                return false;
+            }
+        }
+        return recognizer != null;
+    }
+
+    private void closeRecognizer() {
+        TextRecognizer old = recognizer;
+        recognizer = null;
+        if (old != null) {
+            try { old.close(); } catch (RuntimeException ignored) {}
+        }
     }
 
     private long retryAfter;
@@ -251,6 +273,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         pendingAutoRefresh = false;
         showingOriginal = false;
         queue.invalidate();
+        // An optional tile owns its own pixels. Release its queue slot now.
+        if (colorRecheck != null) colorRecheck.run();
         // A pending screenshot or OCR still owns its own buffer. Its deadline
         // must stay armed even when a newer request is queued.
         if (translating != null) translating.cancel();
@@ -489,6 +513,12 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (queue.start(r) == null) return;
         Rect window = new Rect();
         if (!safeScreen(r, window)) { finish(r); return; }
+        if (!ensureRecognizer()) {
+            finish(r);
+            if (r.manual) Toast.makeText(this, "문자 인식을 시작할 수 없어요. 다시 시도해 주세요.",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
         android.content.SharedPreferences prefs = Prefs.of(this);
         boolean crop = prefs.getBoolean("crop", false);
         int[] edges = new int[4];
@@ -573,7 +603,12 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 int index = -1;
                 try {
                     if (!safeScreen(r)) { finish(r); return; }
-                    if (!task.isSuccessful() || (!r.manual && task.getResult().getTextBlocks().isEmpty())) {
+                    if (!task.isSuccessful()) {
+                        closeRecognizer();
+                        retryCapture(r);
+                        return;
+                    }
+                    if (!r.manual && task.getResult().getTextBlocks().isEmpty()) {
                         retryCapture(r);
                         return;
                     }
@@ -588,6 +623,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             });
         } catch (RuntimeException | OutOfMemoryError e) {
             input.recycle();
+            closeRecognizer();
             finish(r);
         }
     }
@@ -659,20 +695,25 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private void recheckColor(CaptureQueue.Request request, List<Region> blocks, int index,
                               Bitmap tile, float invScale, int left, int top) {
+        // The main OCR result is ready. A slow refinement must not discard it
+        // at the original capture deadline or delay a newer screen.
+        handler.removeCallbacksAndMessages(request);
+        ColorRecheck check = new ColorRecheck(handler, color -> {
+            colorRecheck = null;
+            if (!queue.isLatest(request) || !safeScreen(request)) { finish(request); return; }
+            if (color != null) blocks.set(index, new Region(color, blocks.get(index).bounds));
+            translateBlocks(request, blocks, invScale, left, top);
+        });
+        colorRecheck = check;
         try {
             recognizer.process(InputImage.fromBitmap(tile, 0)).addOnCompleteListener(task -> {
+                // A timeout does not imply the native recognizer stopped reading.
                 tile.recycle();
-                if (!safeScreen(request)) { finish(request); return; }
-                if (task.isSuccessful()) {
-                    String second = ShoppingTools.normalizeKey(task.getResult().getText());
-                    if (ShoppingTools.knownColor(second))
-                        blocks.set(index, new Region(second, blocks.get(index).bounds));
-                }
-                translateBlocks(request, blocks, invScale, left, top);
+                check.accept(task.isSuccessful() ? task.getResult().getText() : null);
             });
         } catch (RuntimeException | OutOfMemoryError ignored) {
             tile.recycle();
-            translateBlocks(request, blocks, invScale, left, top);
+            check.run();
         }
     }
 
@@ -1214,7 +1255,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (labelsView != null) { try { wm.removeView(labelsView); } catch (Exception ignored) {} }
         removeDock();
         labelsView = null;
-        if (recognizer != null) recognizer.close();
+        closeRecognizer();
         if (translator != null) translator.close();
         translator = null;
         cache.evictAll();

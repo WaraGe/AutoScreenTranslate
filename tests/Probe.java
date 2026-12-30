@@ -292,6 +292,40 @@ public class Probe extends Instrumentation {
         expire.invoke(queue, next);
         if ((Boolean) latest.invoke(queue, next)) throw new AssertionError("Late frame accepted");
     }
+    // Hold back the optional tile result, then deliver it after the real main
+    // looper deadline in the installed APK. Neither callback may run twice.
+    @SuppressWarnings("unchecked")
+    void verifyColorDeadline(ClassLoader loader) throws Exception {
+        Class<?> type = loader.loadClass("io.github.warage.autoscreentranslate.ColorRecheck");
+        java.lang.reflect.Constructor<?> ctor = type.getDeclaredConstructor(
+                Handler.class, java.util.function.Consumer.class);
+        ctor.setAccessible(true);
+        Handler handler = new Handler(Looper.getMainLooper());
+        StringBuilder events = new StringBuilder();
+        java.util.concurrent.CountDownLatch fallback = new java.util.concurrent.CountDownLatch(1);
+        java.util.function.Consumer<String> receive = value -> {
+            events.append(value == null ? "first" : value);
+            if (value == null) fallback.countDown();
+        };
+        // A useful correction arriving after the old 1.2s cutoff must win.
+        Object delayed = ctor.newInstance(handler, receive);
+        handler.postDelayed(() -> ((java.util.function.Consumer<String>) delayed).accept("蓝色"), 2000L);
+        Object slow = ctor.newInstance(handler, receive);
+        if (!fallback.await(6, java.util.concurrent.TimeUnit.SECONDS))
+            throw new AssertionError("Optional color OCR held the first pass");
+        Object fast = ctor.newInstance(handler, receive);
+        Object unknown = ctor.newInstance(handler, receive);
+        runOnMainSync(() -> {
+            ((java.util.function.Consumer<String>) slow).accept("红色");
+            ((java.util.function.Consumer<String>) fast).accept("黑 色");
+            ((Runnable) fast).run();
+            ((java.util.function.Consumer<String>) unknown).accept("颜色");
+            ((Runnable) unknown).run();
+        });
+        if (!"蓝色first黑色first".contentEquals(events))
+            throw new AssertionError("Stale or duplicate color result " + events);
+    }
+
     void assertManualResultCleared() {
         find("译→한 OFF");
         visible = new StringBuilder();
@@ -427,6 +461,8 @@ public class Probe extends Instrumentation {
             report.putString("layout", "LABEL_FIT_OK");
             verifyUpdateAsset(targetContext.getClassLoader());
             report.putString("updateAsset", "UPDATE_ASSET_OK");
+            verifyColorDeadline(targetContext.getClassLoader());
+            report.putString("colorDeadline", "COLOR_DEADLINE_OK");
             verifyCaptureDeadline(targetContext.getClassLoader());
             report.putString("captureDeadline", "CAPTURE_DEADLINE_OK");
             verifyHistoryVoice(targetContext.getClassLoader());
