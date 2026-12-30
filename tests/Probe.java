@@ -143,6 +143,38 @@ public class Probe extends Instrumentation {
         });
         if (!"readyfallbackdone".contentEquals(events)) throw new AssertionError("Lost frame " + events);
     }
+
+    void verifyUpdateAsset(ClassLoader loader) throws Exception {
+        java.lang.reflect.Method select = loader.loadClass(
+                "io.github.warage.autoscreentranslate.UpdateChecker")
+                .getDeclaredMethod("availableRelease", org.json.JSONObject.class);
+        select.setAccessible(true);
+        String root = "https://github.com/WaraGe/AutoScreenTranslate/releases/";
+        String name = "AutoScreenTranslate-1.2.3.apk";
+        String url = root + "download/v1.2.3/" + name;
+        org.json.JSONArray assets = new org.json.JSONArray();
+        org.json.JSONObject release = new org.json.JSONObject()
+                .put("body", "AST-SIGNER: 76822943f6c61c19bb0e6e0e657f924f86fb20b51681de451a116115f5fa58f6")
+                .put("tag_name", "v1.2.3").put("html_url", root + "tag/v1.2.3")
+                .put("assets", assets);
+        assets.put(new org.json.JSONObject().put("state", "uploaded").put("size", 1024)
+                .put("name", "test.apk").put("browser_download_url", root + "download/v1.2.3/test.apk"));
+        org.json.JSONObject apk = new org.json.JSONObject().put("name", name)
+                .put("state", "uploaded").put("size", 1024).put("browser_download_url", url.replace("v1.2.3/", "v1.2.2/"));
+        assets.put(apk);
+        if (select.invoke(null, release) != null) throw new AssertionError("Wrong APK accepted");
+        apk.put("browser_download_url", url).put("state", "starter");
+        if (select.invoke(null, release) != null) throw new AssertionError("Partial upload accepted");
+        apk.put("state", "uploaded").put("size", 0);
+        if (select.invoke(null, release) != null) throw new AssertionError("Empty APK accepted");
+        apk.put("size", 1024);
+        if (select.invoke(null, release) == null) throw new AssertionError("Official APK skipped");
+        release.put("prerelease", true);
+        if (select.invoke(null, release) != null) throw new AssertionError("Prerelease accepted");
+        release.put("prerelease", false).put("body", "");
+        if (select.invoke(null, release) != null) throw new AssertionError("Missing marker accepted");
+    }
+
     // Exercise the installed queue with an intentionally missing OCR callback.
     // No live screenshot or artificial delay is needed to deliver the timeout.
     void verifyCaptureDeadline(ClassLoader loader) throws Exception {
@@ -285,6 +317,8 @@ public class Probe extends Instrumentation {
                 finish(Activity.RESULT_OK, report);
                 return;
             }
+            verifyUpdateAsset(targetContext.getClassLoader());
+            report.putString("updateAsset", "UPDATE_ASSET_OK");
             verifyCaptureDeadline(targetContext.getClassLoader());
             report.putString("captureDeadline", "CAPTURE_DEADLINE_OK");
             verifyTranslationDeadline(targetContext.getClassLoader());
