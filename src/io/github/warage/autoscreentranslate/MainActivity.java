@@ -419,7 +419,7 @@ public class MainActivity extends Activity {
                     }
                     root.addView(row);
                 }
-                root.addView(body("문장을 누르면 복사하고 길게 누르면 해당 기록을 삭제할 수 있어요. ★는 즐겨찾기입니다."));
+                root.addView(body("같은 원문을 다시 번역하면 최신 결과로 바뀌고 즐겨찾기는 유지됩니다. 문장을 누르면 복사하고 길게 누르면 삭제할 수 있어요."));
             }
             if (recording || retained) {
                 root.addView(button("기록 전체 삭제", () -> {

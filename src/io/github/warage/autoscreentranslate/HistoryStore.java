@@ -32,16 +32,24 @@ final class HistoryStore {
         return c.getSharedPreferences("history", Context.MODE_PRIVATE);
     }
 
-    static synchronized void addBatch(Context c, java.util.Map<String, String> entries) {
+    static synchronized void addBatch(Context c, java.util.Map<String, String> entries,
+                                      java.util.Set<String> partial) {
         if (entries.isEmpty() || !Prefs.history(c)) return;
         List<Entry> list = load(c);
-        java.util.Set<String> known = new java.util.HashSet<>();
-        for (Entry e : list) known.add(e.src);
+        java.util.Map<String, Entry> known = new java.util.HashMap<>();
+        for (Entry e : list) known.put(e.src, e);
         boolean changed = false;
         for (java.util.Map.Entry<String, String> e : entries.entrySet()) {
             String src = e.getKey(), ko = e.getValue();
-            if (src == null || ko == null || src.equals(ko) || !known.add(src)) continue;
-            list.add(0, new Entry(src, ko, false, System.currentTimeMillis()));
+            if (src == null || ko == null || ko.trim().isEmpty() || src.equals(ko)) continue;
+            Entry previous = known.get(src);
+            if (previous != null) {
+                // A changed exchange rate, glossary or newly available model
+                // can improve a result. Never replace it with a timeout fallback.
+                if (previous.ko.equals(ko) || partial.contains(src)) continue;
+                list.remove(previous);
+            }
+            list.add(0, new Entry(src, ko, previous != null && previous.fav, System.currentTimeMillis()));
             changed = true;
         }
         while (list.size() > MAX) {
