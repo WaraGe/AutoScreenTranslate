@@ -76,5 +76,15 @@ grep -q MANUAL_SUBTREE_RESET_OK /tmp/probe
 grep -q REVEALED_PASSWORD_OK /tmp/probe
 grep -q LABEL_FIT_OK /tmp/probe
 grep -q DOCK_RELEASE_OK /tmp/probe
+grep -q LAUNCHER_SWITCH_OK /tmp/probe
+adb shell am force-stop "$pkg"
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tee /tmp/launcher.txt
+grep -F 'Status: ok' /tmp/launcher.txt
+sleep 3
+adb shell uiautomator dump /sdcard/launcher.xml
+adb exec-out cat /sdcard/launcher.xml > /tmp/launcher.xml
+grep -q "$pkg" /tmp/launcher.xml
+grep -q 'AutoScreenTranslate' /tmp/launcher.xml
+echo 'Launcher cold start passed'
 if adb logcat -b crash -d | grep -q "$pkg"; then exit 1; fi
 echo "Device smoke checks passed"

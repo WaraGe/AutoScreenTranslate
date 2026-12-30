@@ -510,11 +510,19 @@ public class MainActivity extends Activity {
             root.addView(title("런처 아이콘"));
             LinearLayout iconRow = new LinearLayout(this);
             iconRow.setOrientation(LinearLayout.HORIZONTAL);
-            int currentIcon = Prefs.of(this).getInt(Prefs.KEY_ICON, 0);
+            int currentIcon = 0;
+            try {
+                int saved = Prefs.of(this).getInt(Prefs.KEY_ICON, 0);
+                if (saved >= 0 && saved < ICON_NAMES.length) currentIcon = saved;
+            } catch (ClassCastException ignored) {
+                // An incompatible saved value must not prevent opening Settings.
+            }
             for (int i = 0; i < ICON_RES.length; i++) {
                 final int idx = i;
                 ImageView iv = new ImageView(this);
                 iv.setContentDescription(ICON_NAMES[i]);
+                iv.setSelected(i == currentIcon);
+                iv.setFocusable(true);
                 iv.setImageResource(ICON_RES[i]);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
                 lp.rightMargin = dp(8);
@@ -740,14 +748,33 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private ComponentName launcher(int index) {
+        return new ComponentName(this, getPackageName() + ICON_ALIASES[index]);
+    }
+
     private void setLauncherIcon(int idx) {
         PackageManager pm = getPackageManager();
-        for (int i = 0; i < ICON_ALIASES.length; i++) {
-            pm.setComponentEnabledSetting(
-                    new ComponentName(this, getPackageName() + ICON_ALIASES[i]),
-                    i == idx ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                            : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    PackageManager.DONT_KILL_APP);
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                java.util.List<PackageManager.ComponentEnabledSetting> changes = new java.util.ArrayList<>();
+                for (int i = 0; i < ICON_ALIASES.length; i++) {
+                    changes.add(new PackageManager.ComponentEnabledSetting(launcher(i),
+                            i == idx ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                                    : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP));
+                }
+                pm.setComponentEnabledSettings(changes);
+            } else {
+                LauncherIcons.switchLegacy(ICON_ALIASES.length, idx, (i, enabled) ->
+                        pm.setComponentEnabledSetting(launcher(i),
+                                enabled ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                                        : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                PackageManager.DONT_KILL_APP));
+            }
+        } catch (RuntimeException unavailable) {
+            Toast.makeText(this, "아이콘 변경을 완료하지 못했어요. 다시 선택해 주세요.",
+                    Toast.LENGTH_LONG).show();
+            return;
         }
         Prefs.of(this).edit().putInt(Prefs.KEY_ICON, idx).apply();
         Toast.makeText(this, "아이콘 변경: " + ICON_NAMES[idx], Toast.LENGTH_SHORT).show();
