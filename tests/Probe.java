@@ -307,8 +307,11 @@ public class Probe extends Instrumentation {
             events.append(value == null ? "first" : value);
             if (value == null) fallback.countDown();
         };
+        // A useful correction arriving after the old 1.2s cutoff must win.
+        Object delayed = ctor.newInstance(handler, receive);
+        handler.postDelayed(() -> ((java.util.function.Consumer<String>) delayed).accept("蓝色"), 2000L);
         Object slow = ctor.newInstance(handler, receive);
-        if (!fallback.await(4, java.util.concurrent.TimeUnit.SECONDS))
+        if (!fallback.await(6, java.util.concurrent.TimeUnit.SECONDS))
             throw new AssertionError("Optional color OCR held the first pass");
         Object fast = ctor.newInstance(handler, receive);
         Object unknown = ctor.newInstance(handler, receive);
@@ -319,7 +322,7 @@ public class Probe extends Instrumentation {
             ((java.util.function.Consumer<String>) unknown).accept("颜色");
             ((Runnable) unknown).run();
         });
-        if (!"first黑色first".contentEquals(events))
+        if (!"蓝色first黑色first".contentEquals(events))
             throw new AssertionError("Stale or duplicate color result " + events);
     }
 

@@ -6,7 +6,9 @@ import java.util.function.Consumer;
 
 /** Main-thread deadline for one optional OCR tile. Null keeps the first pass. */
 final class ColorRecheck implements Runnable, Consumer<String> {
-    private static final long TIMEOUT_MS = 1200L;
+    // A valid second pass can take over two seconds on slower devices.
+    // Successful results still dispatch immediately.
+    private static final long TIMEOUT_MS = 3500L;
     private final Handler handler;
     private Consumer<String> deliver;
 
