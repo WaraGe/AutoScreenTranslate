@@ -1100,51 +1100,69 @@ public class TranslateAccessibilityService extends AccessibilityService {
             request(true, 400);
             return true;
         });
-        final int[] drag = new int[4]; // downX, downY, startX, startY
-        final boolean[] moved = {false};
-        final boolean[] held = {false};
-        Runnable hold = () -> {
-            held[0] = true;
-            if (floatingButton != null) floatingButton.performLongClick();
-        };
-        floatingButton.setOnTouchListener((v, e) -> {
+        final TextView button = floatingButton;
+        final int touchSlop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        button.setOnTouchListener(new View.OnTouchListener() {
+            private int downX, downY, startX, startY;
+            private boolean gestureActive, moved;
+            private final Runnable hold = () -> {
+                if (!gestureActive || moved || button != floatingButton || !button.isShown()) return;
+                gestureActive = false;
+                button.performLongClick();
+            };
 
-            switch (e.getAction()) {
-                case MotionEvent.ACTION_DOWN:
-                    held[0] = false;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    v.removeCallbacks(hold);
+                    gestureActive = true;
+                    moved = false;
+                    downX = (int) e.getRawX();
+                    downY = (int) e.getRawY();
+                    startX = lp.x;
+                    startY = lp.y;
                     v.postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout());
-                    drag[0] = (int) e.getRawX(); drag[1] = (int) e.getRawY();
-                    drag[2] = lp.x; drag[3] = lp.y; moved[0] = false;
                     return true;
-                case MotionEvent.ACTION_MOVE:
-                    int dx = drag[0] - (int) e.getRawX();
-                    int dy = drag[1] - (int) e.getRawY();
-                    if (Math.abs(dx) + Math.abs(dy) > 24) moved[0] = true;
-                    if (moved[0]) v.removeCallbacks(hold);
-                    if (moved[0] && !held[0] && !Prefs.buttonLock(this)) {
-                        Rect screen = wm.getCurrentWindowMetrics().getBounds();
-                        lp.x = DockPosition.clamp(drag[2] + dx, screen.width(), dock.getWidth());
-                        lp.y = DockPosition.clamp(drag[3] + dy, screen.height(), dock.getHeight());
-                        try { wm.updateViewLayout(dock, lp); }
-                        catch (Exception ignored) { }
-                    }
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
+                }
+                if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN
+                        || v != floatingButton || !v.isShown()) {
                     v.removeCallbacks(hold);
+                    gestureActive = false;
                     return true;
-                case MotionEvent.ACTION_UP:
-                    v.removeCallbacks(hold);
-                    if (held[0] || (moved[0] && Prefs.buttonLock(this))) return true;
-                    if (moved[0]) {
-                        Prefs.of(this).edit()
-                                .putInt(Prefs.KEY_BTN_X, lp.x)
-                                .putInt(Prefs.KEY_BTN_Y, lp.y).apply();
-                    } else {
-                        v.performClick();
+                }
+                if (!gestureActive || (action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_UP))
+                    return true;
+
+                // The last MOVE can lag behind the finger, or be absent on a quick swipe.
+                // Resolve both the gesture and the saved position at the actual release point.
+                boolean released = action == MotionEvent.ACTION_UP;
+                int dx = downX - (int) e.getRawX();
+                int dy = downY - (int) e.getRawY();
+                moved |= DockPosition.pastSlop(dx, dy, touchSlop);
+                if (released || moved) v.removeCallbacks(hold);
+                if (released) gestureActive = false;
+                if (!moved) {
+                    if (released) v.performClick();
+                    return true;
+                }
+                if (Prefs.buttonLock(TranslateAccessibilityService.this)) return true;
+                Rect screen = wm.getCurrentWindowMetrics().getBounds();
+                int x = DockPosition.clamp(startX + dx, screen.width(), dock.getWidth());
+                int y = DockPosition.clamp(startY + dy, screen.height(), dock.getHeight());
+                if (lp.x != x || lp.y != y) {
+                    int oldX = lp.x, oldY = lp.y;
+                    lp.x = x;
+                    lp.y = y;
+                    try { wm.updateViewLayout(dock, lp); }
+                    catch (RuntimeException ignored) {
+                        lp.x = oldX;
+                        lp.y = oldY;
+                        return true;
                     }
-                    return true;
-                default:
-                    return false;
+                }
+                if (released) Prefs.of(TranslateAccessibilityService.this).edit()
+                        .putInt(Prefs.KEY_BTN_X, x).putInt(Prefs.KEY_BTN_Y, y).apply();
+                return true;
             }
         });
         dock.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,oright,ob) -> {
