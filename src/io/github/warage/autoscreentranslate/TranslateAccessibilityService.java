@@ -739,13 +739,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
             r.offset(left, top);
             String price = convert
                     ? ShoppingTools.priceLabel(src, Prefs.cnyRate(this)) : null;
-            String unit = convert ? ShoppingTools.unitSuffix(src) : "";
             String gloss = glossary ? ShoppingTools.translateTerm(src, terms) : null;
             if (!containsCjk(src) && price == null && gloss == null) {
                 history.put(src, src);
                 continue;
             }
             String caption = gloss;
+            if (caption == null && convert && price == null)
+                caption = ShoppingTools.unitOption(src);
             if (caption == null && price != null)
                 caption = ShoppingTools.priceCaption(src, terms, glossary);
             if (caption != null || (price != null && !containsCjk(src))) {
@@ -755,6 +756,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 history.put(src, label);
                 continue;
             }
+            String unit = convert ? ShoppingTools.unitSuffix(src) : "";
             String cached = cache.get(src);
             if (cached != null) {
                 String label = cached + unit

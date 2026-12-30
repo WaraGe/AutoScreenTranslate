@@ -928,6 +928,27 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Missing range or wrong caption in comparison: " + visible);
             tap("닫기",false);
             report.putString("priceRanges", "PRICE_RANGE_ROWS_OK");
+            // Keep both endpoints and both rows even without a translation model.
+            runOnMainSync(() -> {
+                android.widget.TextView options = Changing.option.get();
+                options.setTextSize(38);
+                options.setText("100至120斤\n120至140斤");
+            });
+            SystemClock.sleep(1500);
+            tap("译→한 OFF",true);
+            find("원문");
+            tap("비교",false);
+            find("비교 항목 선택");
+            int weightRows = 0;
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo w : ui.getWindows()) {
+                weightRows += countOptions(w.getRoot());
+                lookup(w.getRoot(), "=<scan>");
+            }
+            if (weightRows != 2 || visible.indexOf("50-60kg") < 0 || visible.indexOf("60-70kg") < 0)
+                throw new AssertionError("Missing weight range in comparison: " + visible);
+            tap("닫기",false);
+            report.putString("weightRanges", "WEIGHT_RANGE_ROWS_OK");
             // A capacity-only screen has comparison choices without translation labels.
             runOnMainSync(() -> {
                 android.widget.TextView options = Changing.option.get();
