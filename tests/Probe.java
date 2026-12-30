@@ -68,9 +68,12 @@ public class Probe extends Instrumentation {
     // Send a definite first move beyond touch slop, even on a slow emulator.
     // Verify delivery rather than relying on shell swipe timing and exit status.
     void dragDock(Rect start, int endX, int endY) {
+        dragDock(start, endX, endY, false);
+    }
+    void dragDock(Rect start, int endX, int endY, boolean releaseOnly) {
         android.util.Log.i("ShopProbe", "Drag dock from "+start+" to "+endX+","+endY);
         long down = SystemClock.uptimeMillis();
-        for (int i = 0; i <= 13; i++) {
+        for (int i = 0; i <= 13; i += releaseOnly ? 13 : 1) {
             int action = i == 0 ? android.view.MotionEvent.ACTION_DOWN :
                     i == 13 ? android.view.MotionEvent.ACTION_UP : android.view.MotionEvent.ACTION_MOVE;
             float fraction = Math.min(i, 12) / 12f;
@@ -599,6 +602,22 @@ public class Probe extends Instrumentation {
                 if (target.width() < minTarget || target.height() < minTarget)
                     throw new AssertionError("Small dock target: " + label + " " + target);
             }
+            // Deliver only DOWN and UP. A missing MOVE must not toggle translation.
+            int releaseX = bounds.width() * 7 / 10, releaseY = bounds.height() * 7 / 10;
+            dragDock(dockBefore, releaseX, releaseY, true);
+            boolean landed = false;
+            for (int attempt = 0; attempt < 16; attempt++) {
+                SystemClock.sleep(250);
+                AccessibilityNodeInfo button = find("译→한 OFF");
+                if (!button.refresh()) continue;
+                button.getBoundsInScreen(dockBefore);
+                if (dockBefore.contains(releaseX, releaseY)) {
+                    landed = true;
+                    break;
+                }
+            }
+            if (!landed) throw new AssertionError("Lost release point " + dockBefore);
+            report.putString("releasePoint", "DOCK_RELEASE_OK");
             // Drag far enough that the long axis must be clamped after rotation,
             // keeping the gesture away from the system corners.
             dragDock(dockBefore, bounds.width()/10, bounds.height()/10);

@@ -7,6 +7,10 @@ final class DockPosition {
         return offset <= end / 2 ? end - inset : inset;
     }
 
+    static boolean pastSlop(int dx, int dy, int slop) {
+        return (long) dx * dx + (long) dy * dy > (long) slop * slop;
+    }
+
     static int clamp(int offset, int screen, int view) {
         return Math.max(0, Math.min(offset, Math.max(0, screen - Math.max(0,view))));
     }

@@ -11,6 +11,12 @@ public final class DockPositionTest {
         assert DockPosition.oppositeEdge(440, 1080, 200, 32) == 848;
         assert DockPosition.oppositeEdge(0, 100, 96, 32) == 3;
         assert DockPosition.oppositeEdge(0, 100, 200, 32) == 0;
+        assert !DockPosition.pastSlop(0, 0, 8);
+        assert !DockPosition.pastSlop(12, -16, 20);
+        assert DockPosition.pastSlop(12, -17, 20);
+        assert DockPosition.pastSlop(-9, 0, 8);
+        assert !DockPosition.pastSlop(-9, 0, 24);
+        assert DockPosition.pastSlop(-2184, -1370, 14);
         System.out.println("DockPositionTest passed");
     }
 }
