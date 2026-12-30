@@ -285,16 +285,30 @@ final class ShoppingTools {
 
     // Chinese shopping units, longest first so 千克 wins over 克 and
     // 平方米/厘米/毫米 win over 米. Optional range: "1-2斤", "500~1000克".
+    private static final String QUANTITY =
+            "((?:[0-9]{1,3}(?:,[0-9]{3})++|[0-9]++)(?:\\.[0-9]++)?)(?![0-9]|[.,][0-9])";
+    private static final String UNIT_NAME = "(千克|公斤|克|毫升|升|平方米|厘米|毫米|米|英寸|斤|两)";
     private static final Pattern UNIT = Pattern.compile(
-            "(?<![0-9.,])((?:[0-9]{1,3}(?:,[0-9]{3})++|[0-9]++)(?:\\.[0-9]+)?)(?![0-9]|[.,][0-9])"
-            + "(?:\\s*" + SEPARATOR + "\\s*((?:[0-9]{1,3}(?:,[0-9]{3})++|[0-9]++)(?:\\.[0-9]+)?)(?![0-9]|[.,][0-9]))?"
-            + "\\s*(千克|公斤|克|毫升|升|平方米|厘米|毫米|米|英寸|斤|两)(?:\\s*(半)(?!价))?");
+            "(?<![0-9.,])" + QUANTITY + "(?:\\s*" + SEPARATOR + "\\s*" + QUANTITY + ")?"
+            + "\\s*" + UNIT_NAME + "(?:\\s*(半)(?!价))?");
+    private static final Pattern RANGE_SEPARATOR = Pattern.compile(SEPARATOR);
+    private static final Pattern REPEATED_UNIT = Pattern.compile(
+            "(?<![0-9.,])" + QUANTITY + "\\s*" + UNIT_NAME + "\\s*" + SEPARATOR
+            + "\\s*" + QUANTITY + "\\s*\\2");
+
+    // Only fold identical units (100斤至120斤 -> 100-120斤). Leave the
+    // original text intact for display, personal terms and OCR verification.
+    private static String quantityText(String src) {
+        String text = normalize(src);
+        if (!RANGE_SEPARATOR.matcher(text).find()) return text;
+        return REPEATED_UNIT.matcher(text).replaceAll("$1-$3$2");
+    }
 
     // A complete standalone quantity needs no translation model. Leave
     // captions, mixed prose and partial OCR matches on the normal path.
     static String unitOption(String src) {
         if (src.length() > 96) return null;
-        Matcher m = UNIT.matcher(normalize(src).trim());
+        Matcher m = UNIT.matcher(quantityText(src).trim());
         return m.matches() ? convertedQuantity(m) : null;
     }
 
@@ -333,7 +347,7 @@ final class ShoppingTools {
      * "长30厘米" -> " (30cm)". Shares the price-conversion toggle.
      */
     static String unitSuffix(String src) {
-        String text = normalize(src);
+        String text = quantityText(src);
         Matcher m = UNIT.matcher(text);
         StringBuilder out = new StringBuilder();
         int count = 0;
