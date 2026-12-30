@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
+import static android.view.WindowManager.LayoutParams.FLAG_SECURE;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -203,6 +204,7 @@ public class MainActivity extends Activity {
     }
 
     private void showPage() {
+        boolean privatePage = false;
         speech.stop();
         int y = currentScroll == null ? offsets[index] : currentScroll.getScrollY();
         ScrollView scroll = new ScrollView(this);
@@ -373,6 +375,8 @@ public class MainActivity extends Activity {
                     buildUi();
                 }));
                 if (favoritesOnly) entries.removeIf(e -> !e.fav);
+                privatePage = !entries.isEmpty();
+                if (privatePage) root.addView(body("기록이 표시되는 동안 화면 캡처와 공유가 제한됩니다."));
                 if (entries.isEmpty()) root.addView(body(favoritesOnly ? "즐겨찾기가 없어요." : "아직 기록이 없어요."));
                 int rowNumber = 0;
                 for (HistoryStore.Entry e : entries) {
@@ -392,14 +396,14 @@ public class MainActivity extends Activity {
                     tv.setOnClickListener(v -> copyText(e.ko));
                     tv.setMinHeight(dp(48));
                     tv.setOnLongClickListener(v -> {
-                        new android.app.AlertDialog.Builder(this)
+                        showPrivateDialog(new android.app.AlertDialog.Builder(this)
                             .setTitle("이 기록을 삭제할까요?")
                             .setMessage(e.ko + "\n" + e.src)
                             .setNegativeButton("취소", null)
                             .setPositiveButton("삭제", (d, which) -> {
                                 HistoryStore.remove(this, e.src);
                                 buildUi();
-                            }).show();
+                            }).create());
                         return true;
                     });
                     row.addView(tv);
@@ -553,10 +557,23 @@ public class MainActivity extends Activity {
     
         }
         }
+        if (privatePage) getWindow().addFlags(FLAG_SECURE);
         currentScroll = scroll;
         content.removeAllViews();
         content.addView(scroll,new android.widget.FrameLayout.LayoutParams(
                 Math.min(dp(740),getResources().getDisplayMetrics().widthPixels),-1,Gravity.CENTER_HORIZONTAL));
+        if (!privatePage && (getWindow().getAttributes().flags & FLAG_SECURE) != 0) {
+            // Keep the last history frame protected until the replacement is drawn.
+            Runnable release = () -> {
+                if (currentScroll == scroll && scroll.isAttachedToWindow() && !isDestroyed())
+                    getWindow().clearFlags(FLAG_SECURE);
+            };
+            if (scroll.isHardwareAccelerated()) {
+                scroll.getViewTreeObserver().registerFrameCommitCallback(() -> scroll.post(release));
+            } else {
+                scroll.postOnAnimation(() -> scroll.postOnAnimation(release));
+            }
+        }
         if (y > 0) scroll.post(() -> scroll.scrollTo(0,y));
     }
 
@@ -568,6 +585,11 @@ public class MainActivity extends Activity {
         return value >= 1 && value < 10000 ? value : 0;
     }
 
+    private void showPrivateDialog(android.app.AlertDialog dialog) {
+        dialog.getWindow().addFlags(FLAG_SECURE);
+        dialog.show();
+    }
+
     private void editTerms() {
         EditText input = new EditText(this);
         input.setHint("购物车=장바구니\n官方标配=기본 구성");
@@ -577,12 +599,15 @@ public class MainActivity extends Activity {
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE |
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setImeOptions(input.getImeOptions() |
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
         input.setText(Prefs.of(this).getString(ShoppingTools.CUSTOM, ""));
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("개인 용어집")
                 .setMessage("한 줄에 중국어=한국어 한 쌍씩 최대 100개를 입력하세요. 쇼핑 용어집을 켜면 일치하는 문구에 먼저 적용됩니다. 이 기기에만 저장됩니다.")
                 .setView(input).setNegativeButton("취소", null).setPositiveButton("저장", null).create();
-        dialog.show();
+        showPrivateDialog(dialog);
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String raw = input.getText().toString().trim();
             try {

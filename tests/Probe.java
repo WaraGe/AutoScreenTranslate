@@ -89,6 +89,31 @@ public class Probe extends Instrumentation {
             if (i > 0 && i < 13) SystemClock.sleep(20);
         }
     }
+    // Count protected app windows without recording any private screen content.
+    private void checkPrivateWindows(int expected) throws Exception {
+        int count = 0;
+        for (int attempt = 0; attempt < 8; attempt++) {
+            SystemClock.sleep(300);
+            count = 0;
+            boolean ours = false, found = false;
+            try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(
+                    new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("dumpsys window windows"))))) {
+                String line;
+                while ((line = in.readLine()) != null) {
+                    if (line.trim().startsWith("Window #")) {
+                        ours = line.contains("io.github.warage.autoscreentranslate");
+                        found |= ours;
+                    } else if (ours && line.matches(".*\\bSECURE\\b.*")) {
+                        count++;
+                        ours = false;
+                    }
+                }
+            }
+            if (found && count == expected) return;
+        }
+        throw new AssertionError("Expected " + expected + " secure app windows, found " + count);
+    }
+
     void shell(String cmd) throws Exception {
         try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(cmd))){
             while(in.read()!=-1) {}
@@ -1014,7 +1039,9 @@ public class Probe extends Instrumentation {
                 scrollToLabel("개인 용어집 편집");
                 tap("개인 용어집 편집",false);
                 find("한 줄에 중국어");
+                checkPrivateWindows(1);
                 tap("취소",false);
+                checkPrivateWindows(0);
                 android.util.Log.i("ShopProbe","Personal glossary opened");
                 Bundle input = new Bundle();
                 input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"192.50");
@@ -1049,6 +1076,7 @@ public class Probe extends Instrumentation {
                 SystemClock.sleep(1400);
                 tap("=기록",false);
                 scrollToLabel("장바구니");
+                checkPrivateWindows(1);
                 AccessibilityNodeInfo listen = find("=듣기");
                 if (!String.valueOf(listen.getContentDescription()).endsWith("번째 번역 듣기"))
                     throw new AssertionError("Missing row-specific listen action");
@@ -1062,6 +1090,7 @@ public class Probe extends Instrumentation {
                 if (!find("장바구니").performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
                     throw new AssertionError("Missing entry action");
                 find("이 기록을 삭제할까요?");
+                checkPrivateWindows(2);
                 tap("=삭제",false);
                 SystemClock.sleep(700);
                 visible = new StringBuilder();
@@ -1071,6 +1100,8 @@ public class Probe extends Instrumentation {
                 android.util.Log.i("ShopProbe","Individual deletion preserved price");
                 tap("번역 기록 저장", false);
                 find("기록 저장이 꺼져 있어요. 이전 기록");
+                checkPrivateWindows(0);
+                report.putString("privateWindows", "PRIVATE_WINDOWS_OK");
                 visible = new StringBuilder();
                 if (lookup(ui.getRootInActiveWindow(), "≈") != null)
                     throw new AssertionError("History shown while disabled");
