@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.warage.autoscreentranslate;
 
-/** Main thread only. Keep at most one capture in flight and one ready replacement. */
+/** Main thread except isLatest(). Keep at most one capture in flight and one ready replacement. */
 final class CaptureQueue {
     static final class Request {
         final String pkg;
@@ -31,7 +31,14 @@ final class CaptureQueue {
         }
     }
 
-    private Request latest, running, ready;
+    private volatile Request latest;
+    private Request running, ready;
+
+    // The screenshot worker can drop stale buffers before copying pixels.
+    // The main thread still checks the window and privacy rules before OCR.
+    boolean isLatest(Request request) {
+        return request != null && request == latest;
+    }
 
     void invalidate() { latest = ready = null; }
 
@@ -41,7 +48,7 @@ final class CaptureQueue {
     }
 
     boolean current(Request r, String pkg, boolean enabled) {
-        return r != null && r == latest && r.pkg.equals(pkg) && (r.manual || enabled);
+        return isLatest(r) && r.pkg.equals(pkg) && (r.manual || enabled);
     }
 
     Request start(Request r) {
@@ -60,6 +67,14 @@ final class CaptureQueue {
         r.retried = true;
         running = null;
         return true;
+    }
+
+    // A missing callback must not own the queue forever. Expiry ends the
+    // request; it never retries a screenshot or invalidates its replacement.
+    Request expire(Request r) {
+        if (r == null || r != running) return null;
+        if (r == latest) latest = null;
+        return finish(r);
     }
 
     Request finish(Request r) {
