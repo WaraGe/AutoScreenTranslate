@@ -529,10 +529,16 @@ public class Probe extends Instrumentation {
         if (!alternate) {
             // Reopen through the restored alias in a fresh task. The old task was
             // launched through Alt1 and may close when Android disables that alias.
-            shell("am start -W -f 0x10008000 -a android.intent.action.MAIN"
+            shell("am force-stop io.github.warage.autoscreentranslate");
+            shell("am start -W -a android.intent.action.MAIN"
                     + " -c android.intent.category.LAUNCHER -n io.github.warage.autoscreentranslate/.LauncherMain");
-            find("화면 번역");
+            // Wait for the cold launch transition before sending a coordinate tap.
+            SystemClock.sleep(2500);
+            find("=화면 번역");
             tap("=설정", false);
+            find("=앱 설정");
+            checkScale(115);
+            if (!find("=다크").isChecked()) throw new AssertionError("Theme lost after launcher reset");
         }
         if (!icon(name).isSelected())
             throw new AssertionError("Missing selected state for " + name);
