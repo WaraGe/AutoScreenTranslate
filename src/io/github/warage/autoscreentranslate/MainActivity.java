@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import static android.view.WindowManager.LayoutParams.FLAG_SECURE;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.ImageView;
@@ -517,31 +518,26 @@ public class MainActivity extends Activity {
             } catch (ClassCastException ignored) {
                 // An incompatible saved value must not prevent opening Settings.
             }
+            TextView iconDescription = body("");
             for (int i = 0; i < ICON_RES.length; i++) {
                 final int idx = i;
                 ImageView iv = new ImageView(this);
                 iv.setContentDescription(ICON_NAMES[i]);
-                iv.setSelected(i == currentIcon);
                 iv.setFocusable(true);
                 iv.setImageResource(ICON_RES[i]);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
                 lp.rightMargin = dp(8);
                 iv.setLayoutParams(lp);
-                if (i == currentIcon) {
-                    GradientDrawable border = new GradientDrawable();
-                    border.setCornerRadius(dp(14));
-                    border.setStroke(dp(3), ThemeUtil.accent());
-                    iv.setBackground(border);
-                    iv.setPadding(dp(3), dp(3), dp(3), dp(3));
-                }
-                iv.setOnClickListener(v -> setLauncherIcon(idx));
+                iv.setOnClickListener(v -> {
+                    if (setLauncherIcon(idx)) updateIconChoice(iconRow, iconDescription, idx);
+                });
                 iconRow.addView(iv);
             }
             android.widget.HorizontalScrollView icons = new android.widget.HorizontalScrollView(this);
             icons.addView(iconRow);
             root.addView(icons);
-            root.addView(body("현재 아이콘: " + ICON_NAMES[currentIcon]
-                    + "\n아이콘을 누르면 런처 아이콘이 바뀝니다. 잠시 후 반영될 수 있어요."));
+            root.addView(iconDescription);
+            updateIconChoice(iconRow, iconDescription, currentIcon);
     
     
         }
@@ -752,7 +748,27 @@ public class MainActivity extends Activity {
         return new ComponentName(this, getPackageName() + ICON_ALIASES[index]);
     }
 
-    private void setLauncherIcon(int idx) {
+    private void updateIconChoice(LinearLayout row, TextView description, int selected) {
+        // Keep the horizontal scroll position and accessibility focus on the same views.
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View icon = row.getChildAt(i);
+            icon.setSelected(i == selected);
+            if (i == selected) {
+                GradientDrawable border = new GradientDrawable();
+                border.setCornerRadius(dp(14));
+                border.setStroke(dp(3), ThemeUtil.accent());
+                icon.setBackground(border);
+            } else {
+                icon.setBackground(null);
+            }
+            int inset = i == selected ? dp(3) : 0;
+            icon.setPadding(inset, inset, inset, inset);
+        }
+        description.setText("현재 아이콘: " + ICON_NAMES[selected]
+                + "\n아이콘을 누르면 런처 아이콘이 바뀝니다. 잠시 후 반영될 수 있어요.");
+    }
+
+    private boolean setLauncherIcon(int idx) {
         PackageManager pm = getPackageManager();
         try {
             if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -774,11 +790,11 @@ public class MainActivity extends Activity {
         } catch (RuntimeException unavailable) {
             Toast.makeText(this, "아이콘 변경을 완료하지 못했어요. 다시 선택해 주세요.",
                     Toast.LENGTH_LONG).show();
-            return;
+            return false;
         }
         Prefs.of(this).edit().putInt(Prefs.KEY_ICON, idx).apply();
         Toast.makeText(this, "아이콘 변경: " + ICON_NAMES[idx], Toast.LENGTH_SHORT).show();
-        buildUi();
+        return true;
     }
 
     private final android.os.Handler modelHandler = new android.os.Handler(android.os.Looper.getMainLooper());

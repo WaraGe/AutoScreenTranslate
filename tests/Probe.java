@@ -525,7 +525,16 @@ public class Probe extends Instrumentation {
             throw new AssertionError("Could not select " + name);
         SystemClock.sleep(1400);
         verifyLauncher(alternate ? ".LauncherAlt1" : ".LauncherMain");
-        if (!previousRelease && !icon(name).isSelected())
+        if (previousRelease) return;
+        if (!alternate) {
+            // Reopen through the restored alias in a fresh task. The old task was
+            // launched through Alt1 and may close when Android disables that alias.
+            shell("am start -W -f 0x10008000 -a android.intent.action.MAIN"
+                    + " -c android.intent.category.LAUNCHER -n io.github.warage.autoscreentranslate/.LauncherMain");
+            find("화면 번역");
+            tap("=설정", false);
+        }
+        if (!icon(name).isSelected())
             throw new AssertionError("Missing selected state for " + name);
     }
 
