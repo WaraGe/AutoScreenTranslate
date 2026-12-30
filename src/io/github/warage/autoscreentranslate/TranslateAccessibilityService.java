@@ -18,6 +18,7 @@ import android.hardware.HardwareBuffer;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.InputType;
 import android.util.LruCache;
 import android.view.Display;
 import android.view.Gravity;
@@ -424,11 +425,24 @@ public class TranslateAccessibilityService extends AccessibilityService {
         } finally { root.recycle(); }
     }
 
+    // Revealing a password can clear the accessibility password flag while
+    // the field still declares a password input type. Never read its text.
+    private static boolean passwordInput(int type) {
+        int kind = type & InputType.TYPE_MASK_CLASS;
+        int variation = type & InputType.TYPE_MASK_VARIATION;
+        if (kind == InputType.TYPE_CLASS_NUMBER)
+            return variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
+        return kind == InputType.TYPE_CLASS_TEXT
+                && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD);
+    }
+
     private static boolean hasPassword(AccessibilityNodeInfo node, int depth) {
         if (node == null) return false;
         // An unexamined subtree cannot be assumed free of sensitive fields.
         if (depth > 64) return true;
-        if (node.isPassword()) return true;
+        if (node.isPassword() || passwordInput(node.getInputType())) return true;
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {

@@ -4,6 +4,7 @@ import android.os.*;
 import android.view.accessibility.*;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.graphics.Rect;
+import android.text.InputType;
 import java.util.*;
 public class Probe extends Instrumentation {
     UiAutomation ui;
@@ -16,7 +17,7 @@ public class Probe extends Instrumentation {
         if ("<password-field>".equals(label) && n.isPassword() && n.isVisibleToUser()) return n;
         if ("<scale>".equals(label) && n.isVisibleToUser() && n.getRangeInfo() != null
                 && n.getRangeInfo().getMax() - n.getRangeInfo().getMin() == 90) return n;
-        if ("<rate>".equals(label) && n.isEditable() && n.isVisibleToUser()) return n;
+        if ("<editable>".equals(label) && n.isEditable() && n.isVisibleToUser()) return n;
         if (n.getText()!=null) {
             String s=n.getText().toString();
             visible.append(s).append(" | ");
@@ -413,6 +414,23 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Ordinary node marked sensitive");
             if (!(Boolean) sensitive.invoke(null, ordinary, 65))
                 throw new AssertionError("Unexamined deep subtree must be treated as sensitive");
+            for (int variation : new int[]{InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                    InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD}) {
+                ordinary.setInputType(InputType.TYPE_CLASS_TEXT | variation | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                if (!(Boolean) sensitive.invoke(null, ordinary, 0))
+                    throw new AssertionError("Missed password type " + variation);
+            }
+            ordinary.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            if (!(Boolean) sensitive.invoke(null, ordinary, 0))
+                throw new AssertionError("Missed numeric password");
+            // URI and numeric password share the same variation bits.
+            for (int type : new int[]{InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI,
+                    InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                    InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, InputType.TYPE_CLASS_PHONE}) {
+                ordinary.setInputType(type);
+                if ((Boolean) sensitive.invoke(null, ordinary, 0))
+                    throw new AssertionError("Blocked ordinary input type " + type);
+            }
             ordinary.setPassword(true);
             if (!(Boolean) sensitive.invoke(null, ordinary, 25))
                 throw new AssertionError("Deep password node not detected");
@@ -799,6 +817,20 @@ public class Probe extends Instrumentation {
                 SystemClock.sleep(300);
             }
             android.util.Log.i("ShopProbe", "Password screen stayed clear");
+            shell("am start -W -n test.ast.fixture/.Sensitive --ez revealed true");
+            find("Revealed field test");
+            find("购物车");
+            AccessibilityNodeInfo field = find("<editable>");
+            if (field.isPassword() || (field.getInputType() & InputType.TYPE_MASK_VARIATION)
+                    != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+                throw new AssertionError("Expected visible password type without password flag");
+            SystemClock.sleep(2400);
+            tap("译→한 OFF",true);
+            for (int i = 0; i < 12; i++) {
+                assertManualResultCleared();
+                SystemClock.sleep(300);
+            }
+            report.putString("revealed", "REVEALED_PASSWORD_OK");
             if (!tablet) {
                 shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
                 SystemClock.sleep(1300);
@@ -810,7 +842,7 @@ public class Probe extends Instrumentation {
                 android.util.Log.i("ShopProbe","Personal glossary opened");
                 Bundle input = new Bundle();
                 input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"192.50");
-                if (!find("<rate>").performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,input))
+                if (!find("<editable>").performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,input))
                     throw new AssertionError("Could not set decimal rate");
                 find("예시  ¥100  ≈19,250원");
                 tap("환율 저장",false);
