@@ -47,10 +47,11 @@ public class MainActivity extends Activity {
             "대안 3 (블랙·골드)", "대안 4 (보라)", "대안 5 (타오바오 그린)"};
 
     private TextView modelStatus;
-    private android.speech.tts.TextToSpeech tts;
+    private HistorySpeech speech;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        speech = new HistorySpeech(this);
         if (savedInstanceState != null) {
             index = savedInstanceState.getInt("tab");
             int[] old = savedInstanceState.getIntArray("scroll");
@@ -67,6 +68,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         TranslateAccessibilityService.menuResumed(false);
+        speech.stop();
         super.onPause();
     }
 
@@ -201,6 +203,7 @@ public class MainActivity extends Activity {
     }
 
     private void showPage() {
+        speech.stop();
         int y = currentScroll == null ? offsets[index] : currentScroll.getScrollY();
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
@@ -371,11 +374,14 @@ public class MainActivity extends Activity {
                 }));
                 if (favoritesOnly) entries.removeIf(e -> !e.fav);
                 if (entries.isEmpty()) root.addView(body(favoritesOnly ? "즐겨찾기가 없어요." : "아직 기록이 없어요."));
+                int rowNumber = 0;
                 for (HistoryStore.Entry e : entries) {
+                    rowNumber++;
                     LinearLayout row = new LinearLayout(this);
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     Button star = new Button(this);
                     star.setText(e.fav ? "★" : "☆");
+                    star.setContentDescription(rowNumber + "번째 번역 즐겨찾기 " + (e.fav ? "해제" : "추가"));
                     star.setOnClickListener(v -> {
                         HistoryStore.toggleFav(this, e.src); buildUi();
                     });
@@ -400,7 +406,11 @@ public class MainActivity extends Activity {
                     if (Prefs.tts(this)) {
                         Button speak = new Button(this);
                         speak.setText("듣기");
-                        speak.setOnClickListener(v -> speak(e.ko));
+                        speak.setContentDescription(rowNumber + "번째 번역 듣기");
+                        speak.setOnClickListener(v -> {
+                            if (index == 2 && v.isAttachedToWindow() && hasWindowFocus())
+                                speech.request(e.ko);
+                        });
                         row.addView(speak);
                     }
                     root.addView(row);
@@ -653,27 +663,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void speak(String text) {
-        if (tts == null) {
-            tts = new android.speech.tts.TextToSpeech(this, status -> {
-                if (status == android.speech.tts.TextToSpeech.SUCCESS) {
-                    tts.setLanguage(java.util.Locale.KOREAN);
-                    tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH,
-                            null, "ast");
-                }
-            });
-        } else {
-            tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "ast");
-        }
-    }
-
     @Override protected void onDestroy() {
         cancelStatusCheck();
         if (download != null) {
             download.cancel();
             closeDownload();
         }
-        if (tts != null) { tts.stop(); tts.shutdown(); }
+        speech.stop();
         super.onDestroy();
     }
 

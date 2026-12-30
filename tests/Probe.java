@@ -5,6 +5,8 @@ import android.view.accessibility.*;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.graphics.Rect;
 import android.text.InputType;
+import android.speech.tts.Voice;
+import android.speech.tts.TextToSpeech;
 import java.util.*;
 public class Probe extends Instrumentation {
     UiAutomation ui;
@@ -122,6 +124,25 @@ public class Probe extends Instrumentation {
         }
         throw new AssertionError(action + " did not move " + start + " to " + end);
     }
+    // Use real Android voice metadata with the installed app's selector.
+    // Emulator images need neither a network nor preinstalled Korean speech data.
+    void verifyHistoryVoice(ClassLoader loader) throws Exception {
+        Class<?> type = loader.loadClass("io.github.warage.autoscreentranslate.HistorySpeech");
+        java.lang.reflect.Method select = type.getDeclaredMethod("select", Voice.class, Set.class);
+        select.setAccessible(true);
+        Voice net = new Voice("net", Locale.KOREA, 500, 100, true, Collections.emptySet());
+        Voice missing = new Voice("pending", Locale.KOREAN, 500, 100, false,
+                Collections.singleton(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED));
+        Voice other = new Voice("other", Locale.ENGLISH, 500, 100, false, Collections.emptySet());
+        Voice local = new Voice("local", Locale.KOREA, 300, 100, false, Collections.emptySet());
+        Set<Voice> choices = new HashSet<>(Arrays.asList(net, missing, other));
+        if (select.invoke(null, net, choices) != null || select.invoke(null, null, choices) != null)
+            throw new AssertionError("Unavailable or online voice accepted");
+        choices.add(local);
+        if (select.invoke(null, net, choices) != local || select.invoke(null, local, null) != local)
+            throw new AssertionError("Installed offline voice missed");
+    }
+
     // Simulate an unresponsive SDK without waiting for a network download.
     void verifyModelRecovery(ClassLoader loader) throws Exception {
         Class<?> type = loader.loadClass("io.github.warage.autoscreentranslate.ModelRefresh");
@@ -408,6 +429,8 @@ public class Probe extends Instrumentation {
             report.putString("updateAsset", "UPDATE_ASSET_OK");
             verifyCaptureDeadline(targetContext.getClassLoader());
             report.putString("captureDeadline", "CAPTURE_DEADLINE_OK");
+            verifyHistoryVoice(targetContext.getClassLoader());
+            report.putString("voice", "HISTORY_VOICE_OK");
             verifyModelRecovery(targetContext.getClassLoader());
             report.putString("modelRecovery", "MODEL_RECOVERY_OK");
             verifyTranslationDeadline(targetContext.getClassLoader());
@@ -967,6 +990,16 @@ public class Probe extends Instrumentation {
                 SystemClock.sleep(1400);
                 tap("=기록",false);
                 scrollToLabel("장바구니");
+                AccessibilityNodeInfo listen = find("=듣기");
+                if (!String.valueOf(listen.getContentDescription()).endsWith("번째 번역 듣기"))
+                    throw new AssertionError("Missing row-specific listen action");
+                tap("=듣기", false);
+                tap("기록에서 음성 읽어주기", false);
+                if (lookup(ui.getRootInActiveWindow(), "=듣기") != null)
+                    throw new AssertionError("Listen action remained after disabling speech");
+                tap("기록에서 음성 읽어주기", false);
+                find("=듣기");
+                report.putString("voiceToggle", "HISTORY_SPEECH_TOGGLE_OK");
                 if (!find("장바구니").performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
                     throw new AssertionError("Missing entry action");
                 find("이 기록을 삭제할까요?");
