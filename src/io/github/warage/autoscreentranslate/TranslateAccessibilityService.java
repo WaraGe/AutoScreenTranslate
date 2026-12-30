@@ -44,7 +44,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /**
  * Watches for scroll-stop in target shopping apps, screenshots once,
@@ -188,7 +188,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (downloading || modelReady || android.os.SystemClock.elapsedRealtime() < retryAfter) return;
         downloading = true;
         Translator client = translator;
-        client.downloadModelIfNeeded(new DownloadConditions.Builder().build())
+        TranslationDispatch.start(() -> client.downloadModelIfNeeded(new DownloadConditions.Builder().build())
                 .addOnCompleteListener(task -> {
                     if (!connected || client != translator) return;
                     downloading = false;
@@ -202,10 +202,16 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     } else if (modelReady && current && !pending.manual) {
                         pendingAutoRefresh = true;
                     }
-                });
+                }), () -> {
+            downloading = false;
+            retryAfter = android.os.SystemClock.elapsedRealtime() + 30000L;
+            waitingForModel = null;
+        });
     }
 
     private final CaptureQueue queue = new CaptureQueue();
+    private static final long TRANSLATION_TIMEOUT_MS = 8000L;
+    private TranslationDispatch translating;
     private Runnable scheduled;
     private boolean connected;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener settings =
@@ -231,6 +237,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
         pendingAutoRefresh = false;
         showingOriginal = false;
         queue.invalidate();
+        // Only detach after OCR has released the input bitmap. Capture and
+        // recognition still run one at a time and own their own cleanup.
+        if (translating != null) translating.cancel();
         waitingForModel = null;
         if (scheduled != null) handler.removeCallbacks(scheduled);
         scheduled = null;
@@ -631,7 +640,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         // Share one native ML Kit task per unique string in this frame.
         java.util.Map<String, com.google.android.gms.tasks.Task<String>> inFrame =
                 new java.util.HashMap<>();
-        AtomicInteger remaining = new AtomicInteger(blocks.size());
+        TranslationDispatch batch = new TranslationDispatch();
         for (Region block : blocks) {
             String src = block.text.replace("\n", " ");
             Rect r = new Rect(block.bounds);
@@ -646,7 +655,6 @@ public class TranslateAccessibilityService extends AccessibilityService {
             String gloss = glossary ? ShoppingTools.translateTerm(src, terms) : null;
             if (!containsCjk(src) && price == null && gloss == null) {
                 history.put(src, src);
-                if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
                 continue;
             }
             String caption = gloss;
@@ -657,7 +665,6 @@ public class TranslateAccessibilityService extends AccessibilityService {
                         : price == null ? caption : caption + " " + price;
                 labels.add(new OverlayLabelsView.Label(r, label));
                 history.put(src, label);
-                if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
                 continue;
             }
             String cached = cache.get(src);
@@ -666,42 +673,42 @@ public class TranslateAccessibilityService extends AccessibilityService {
                         + (price != null ? " " + price : "");
                 labels.add(new OverlayLabelsView.Label(r, label));
                 history.put(src, label);
-                if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
             } else {
-                // A failed ML task must not drop a locally converted price or unit.
-                Runnable fallback = () -> {
-                    String local = ((price == null ? "" : price) + unit).trim();
-                    if (!local.isEmpty() && queue.current(request, currentPackage, Prefs.enabled(this))) {
-                        labels.add(new OverlayLabelsView.Label(r, local));
-                        history.put(src, local);
+                Consumer<String> result = batch.ticket(ko -> {
+                    if (!queue.current(request, currentPackage, Prefs.enabled(this))) return;
+                    String label;
+                    if (ko == null || ko.trim().isEmpty()) {
+                        label = ((price == null ? "" : price) + unit).trim();
+                        if (label.isEmpty()) return;
+                    } else {
+                        cache.put(src, ko);
+                        label = ko + unit + (price != null ? " " + price : "");
                     }
-                    if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
-                };
+                    labels.add(new OverlayLabelsView.Label(r, label));
+                    history.put(src, label);
+                });
                 if (!modelReady) {
                     waitingForModel = request;
                     ensureModel();
-                    fallback.run();
+                    result.accept(null);
                     continue;
                 }
-                TranslationDispatch.start(() -> {
-                    inFrame.computeIfAbsent(src, translator::translate)
-                        .addOnCompleteListener(task -> {
-                            if (!task.isSuccessful() || task.getResult() == null || task.getResult().trim().isEmpty()) {
-                                fallback.run();
-                                return;
-                            }
-                            if (queue.current(request, currentPackage, Prefs.enabled(this))) {
-                                String ko = task.getResult();
-                                cache.put(src, ko);
-                                String label = ko + unit + (price != null ? " " + price : "");
-                                history.put(src, label);
-                                labels.add(new OverlayLabelsView.Label(r, label));
-                            }
-                            if (remaining.decrementAndGet() == 0) finishLabels(request, labels, history);
-                        });
-                }, fallback);
+                TranslationDispatch.start(() ->
+                        inFrame.computeIfAbsent(src, translator::translate)
+                                .addOnCompleteListener(task -> result.accept(
+                                        task.isSuccessful() ? task.getResult() : null)),
+                        () -> result.accept(null));
             }
         }
+        translating = batch;
+        batch.seal(() -> {
+            handler.removeCallbacks(batch);
+            translating = null;
+            if (queue.current(request, currentPackage, Prefs.enabled(this)))
+                finishLabels(request, labels, history);
+            else finish(request);
+        });
+        if (translating == batch) handler.postDelayed(batch, TRANSLATION_TIMEOUT_MS);
     }
 
     private void finishLabels(CaptureQueue.Request request, List<OverlayLabelsView.Label> labels,

@@ -118,6 +118,31 @@ public class Probe extends Instrumentation {
         }
         throw new AssertionError(action + " did not move " + start + " to " + end);
     }
+    // Supply a missing callback deterministically without remote model downloads.
+    // Run the dispatcher in the installed APK, not a copy of the app class.
+    @SuppressWarnings("unchecked")
+    void verifyTranslationDeadline(ClassLoader loader) throws Exception {
+        Class<?> type = loader.loadClass("io.github.warage.autoscreentranslate.TranslationDispatch");
+        java.lang.reflect.Constructor<?> ctor = type.getDeclaredConstructor();
+        ctor.setAccessible(true);
+        java.lang.reflect.Method ticket = type.getDeclaredMethod("ticket", java.util.function.Consumer.class);
+        java.lang.reflect.Method seal = type.getDeclaredMethod("seal", Runnable.class);
+        ticket.setAccessible(true);
+        seal.setAccessible(true);
+        Runnable deadline = (Runnable) ctor.newInstance();
+        StringBuilder events = new StringBuilder();
+        java.util.function.Consumer<String> receive = value -> events.append(value == null ? "fallback" : value);
+        java.util.function.Consumer<String> fast = (java.util.function.Consumer<String>) ticket.invoke(deadline, receive);
+        java.util.function.Consumer<String> late = (java.util.function.Consumer<String>) ticket.invoke(deadline, receive);
+        seal.invoke(deadline, (Runnable) () -> events.append("done"));
+        runOnMainSync(() -> {
+            fast.accept("ready");
+            deadline.run();
+            late.accept("stale");
+            deadline.run();
+        });
+        if (!"readyfallbackdone".contentEquals(events)) throw new AssertionError("Lost frame " + events);
+    }
     void assertManualResultCleared() {
         find("译→한 OFF");
         visible = new StringBuilder();
@@ -235,6 +260,8 @@ public class Probe extends Instrumentation {
                 finish(Activity.RESULT_OK, report);
                 return;
             }
+            verifyTranslationDeadline(targetContext.getClassLoader());
+            report.putString("deadline", "TRANSLATION_DEADLINE_OK");
             Class<?> bitmapClass = targetContext.getClassLoader().loadClass(
                     "io.github.warage.autoscreentranslate.CaptureBitmap");
             java.lang.reflect.Method prepare = bitmapClass.getDeclaredMethod("prepare",

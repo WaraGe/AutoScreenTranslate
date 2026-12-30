@@ -81,6 +81,48 @@ public final class CaptureQueueTest {
         assert errors.start(after) == after;
         TranslationDispatch.start(() -> {}, () -> { throw new AssertionError("unexpected failure"); });
         assert errors.finish(after) == null;
+        CaptureQueue stalled = new CaptureQueue();
+        CaptureQueue.Request old = stalled.schedule("shop", false);
+        assert stalled.start(old) == old;
+        StringBuilder deliveries = new StringBuilder();
+        TranslationDispatch batch = new TranslationDispatch();
+        java.util.function.Consumer<String> late = batch.ticket(deliveries::append);
+        batch.seal(() -> { deliveries.append("released"); stalled.finish(old); });
+        stalled.invalidate();
+        batch.cancel();
+        CaptureQueue.Request replacement = stalled.schedule("shop", true);
+        assert stalled.start(replacement) == replacement;
+        late.accept("stale");
+        batch.run();
+        assert stalled.current(replacement, "shop", false);
+        assert "released".contentEquals(deliveries);
+
+        TranslationDispatch partial = new TranslationDispatch();
+        deliveries.setLength(0);
+        java.util.function.Consumer<String> fast = partial.ticket(deliveries::append);
+        java.util.function.Consumer<String> slow = partial.ticket(value ->
+                deliveries.append(value == null ? "price" : value));
+        fast.accept("ok");
+        fast.accept("duplicate");
+        partial.seal(() -> { deliveries.append("done"); stalled.finish(replacement); });
+        assert "ok".contentEquals(deliveries);
+        partial.run();
+        slow.accept("late");
+        partial.run();
+        assert "okpricedone".contentEquals(deliveries);
+        assert stalled.start(stalled.schedule("shop", false)) != null;
+
+        TranslationDispatch normal = new TranslationDispatch();
+        deliveries.setLength(0);
+        java.util.function.Consumer<String> first = normal.ticket(deliveries::append);
+        java.util.function.Consumer<String> second = normal.ticket(deliveries::append);
+        normal.seal(() -> deliveries.append("done"));
+        second.accept("2");
+        assert "2".contentEquals(deliveries);
+        first.accept("1");
+        normal.run();
+        assert "21done".contentEquals(deliveries);
+        System.out.println("Translation dispatch recovery passed");
         System.out.println("CaptureQueueTest passed");
     }
 }
