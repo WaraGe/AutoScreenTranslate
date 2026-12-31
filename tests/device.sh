@@ -74,6 +74,8 @@ grep -q CAPACITY_ROWS_OK /tmp/probe
 grep -q SPEC_ROWS_OK /tmp/probe
 grep -q SIZE_ROWS_OK /tmp/probe
 grep -q MANUAL_SUBTREE_RESET_OK /tmp/probe
+grep -q MANUAL_PICTURE_RESET_OK /tmp/probe
+grep -q AUTO_PICTURE_REFRESH_OK /tmp/probe
 grep -q REVEALED_PASSWORD_OK /tmp/probe
 grep -q LABEL_FIT_OK /tmp/probe
 grep -q DOCK_RELEASE_OK /tmp/probe

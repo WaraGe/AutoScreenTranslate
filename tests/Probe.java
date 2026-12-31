@@ -450,6 +450,43 @@ public class Probe extends Instrumentation {
             throw new AssertionError("Stale or duplicate color result " + events);
     }
 
+    // Simulate a custom-drawn product image. Its backing TextView stays
+    // unchanged. The accessibility description contains no OCR answer.
+    private static final class PictureOption extends android.widget.TextView {
+        String glyph;
+        PictureOption(android.content.Context context) { super(context); }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            if (glyph == null) {
+                super.onDraw(canvas);
+                return;
+            }
+            android.graphics.Paint paint = new android.graphics.Paint(getPaint());
+            paint.setColor(getCurrentTextColor());
+            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+            canvas.drawText(glyph, getWidth() / 2f, getBaseline(), paint);
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            if (glyph != null) info.setContentDescription("红".equals(glyph) ? "Option A" : "Option B");
+        }
+    }
+
+    private void changePicture(String glyph) throws Exception {
+        AccessibilityEvent event = ui.executeAndWaitForEvent(() -> runOnMainSync(() -> {
+            PictureOption view = (PictureOption) Changing.option.get();
+            view.glyph = glyph;
+            view.invalidate();
+            AccessibilityEvent update = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+            update.setContentChangeTypes(AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION);
+            view.sendAccessibilityEventUnchecked(update);
+        }), e -> e.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                && "test.ast.fixture".contentEquals(String.valueOf(e.getPackageName()))
+                && e.getContentChangeTypes() == AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION, 5000);
+        event.recycle();
+    }
+
     void assertManualResultCleared() {
         find("译→한 OFF");
         visible = new StringBuilder();
@@ -1021,7 +1058,7 @@ public class Probe extends Instrumentation {
             runOnMainSync(() -> {
                 android.widget.TextView old = Changing.option.get();
                 android.view.ViewGroup parent = (android.view.ViewGroup) old.getParent();
-                android.widget.TextView next = new android.widget.TextView(old.getContext());
+                android.widget.TextView next = new PictureOption(old.getContext());
                 next.setGravity(android.view.Gravity.CENTER);
                 next.setTextSize(60);
                 next.setTextColor(0xff111111);
@@ -1045,6 +1082,34 @@ public class Probe extends Instrumentation {
             find("黑   ·   검정");
             tap("닫기",false);
             report.putString("manualSubtree", "MANUAL_SUBTREE_RESET_OK");
+            // No click, scroll, text or subtree event from this shop.
+            tap("비교",false);
+            find("黑   ·   검정");
+            changePicture("红");
+            SystemClock.sleep(1600);
+            assertManualResultCleared();
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo w : ui.getWindows()) {
+                if (countOptions(w.getRoot()) != 0 || lookup(w.getRoot(), "비교 항목 선택") != null)
+                    throw new AssertionError("Comparison survived image change");
+            }
+            tap("译→한 OFF",true);
+            tap("비교",false);
+            find("红   ·   빨강");
+            tap("닫기",false);
+            report.putString("manualPicture", "MANUAL_PICTURE_RESET_OK");
+
+            tap("译→한 OFF",false);
+            find("원문");
+            changePicture("黑");
+            SystemClock.sleep(1800);
+            tap("비교",false);
+            find("黑   ·   검정");
+            tap("닫기",false);
+            tap("译→한 ON",false);
+            find("译→한 OFF");
+            runOnMainSync(() -> ((PictureOption) Changing.option.get()).glyph = null);
+            report.putString("autoPicture", "AUTO_PICTURE_REFRESH_OK");
             // Closely spaced options must be selectable independently even
             // when the recognizer returns a single multi-line text block.
             for (int colorSize : new int[]{60, 42}) {
