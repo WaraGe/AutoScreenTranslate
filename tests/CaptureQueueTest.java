@@ -3,8 +3,9 @@ package io.github.warage.autoscreentranslate;
 
 public final class CaptureQueueTest {
     public static void main(String[] args) {
+        CaptureQueue.Window target = new CaptureQueue.Window(12, 10, 20, 300, 400);
         CaptureQueue q = new CaptureQueue();
-        CaptureQueue.Request a = q.schedule("shop", false);
+        CaptureQueue.Request a = q.schedule("shop", null);
         assert q.start(a) == a;
         assert q.current(a, "shop", true);
         assert !a.acceptWindow(2, 10, 20, 10, 60);
@@ -15,29 +16,40 @@ public final class CaptureQueueTest {
         assert a.acceptWindow(0, 10, 20, 300, 400);
         assert !q.current(a, "other", true);
         assert !q.current(a, "shop", false);
-        CaptureQueue.Request b = q.schedule("shop", false);
+        CaptureQueue.Request b = q.schedule("shop", null);
         assert !q.current(a, "shop", true);
         assert q.start(b) == null;
-        CaptureQueue.Request c = q.schedule("shop", false);
+        CaptureQueue.Request c = q.schedule("shop", null);
         assert q.start(c) == null;
         assert q.finish(a) == c;
         assert q.start(c) == c;
         assert q.finish(a) == null;
-        CaptureQueue.Request d = q.schedule("shop", false);
+        CaptureQueue.Request d = q.schedule("shop", null);
         assert q.start(d) == null;
         q.invalidate();
         assert q.finish(c) == null;
         assert q.start(d) == null;
-        CaptureQueue.Request once = q.schedule("shop", true);
+        CaptureQueue.Request once = q.schedule("shop", target);
         assert q.current(once, "shop", false);
         assert q.start(once) == once;
-        CaptureQueue.Request delayed = q.schedule("shop", false);
+        // The first callback is already too late to choose a manual pane.
+        assert !once.acceptWindow(13, 10, 20, 300, 400);
+        assert !once.acceptWindow(12, 10, 20, 250, 400);
+        assert once.acceptWindow(12, 10, 20, 300, 400);
+        CaptureQueue refresh = new CaptureQueue();
+        CaptureQueue.Request ready = refresh.schedule("shop", once.manualTarget);
+        assert ready.manual && !ready.acceptWindow(13, 10, 20, 300, 400);
+        assert !ready.acceptWindow(12, 15, 20, 300, 400);
+        assert ready.acceptWindow(12, 10, 20, 300, 400);
+        assert !refresh.current(ready, "other", false);
+        System.out.println("Manual capture window binding passed");
+        CaptureQueue.Request delayed = q.schedule("shop", null);
         assert q.finish(once) == null; // replacement still debouncing
         assert q.start(delayed) == delayed;
         assert q.finish(delayed) == null;
         q.invalidate();
         assert !q.current(delayed, "shop", true);
-        CaptureQueue.Request retry = q.schedule("shop", true);
+        CaptureQueue.Request retry = q.schedule("shop", target);
         assert !q.retry(retry);
         assert q.start(retry) == retry;
         assert retry.acceptWindow(12, 10, 20, 300, 400);
@@ -50,7 +62,7 @@ public final class CaptureQueueTest {
         assert retry.acceptWindow(12, 10, 20, 300, 400);
         assert q.start(retry) == retry;
         assert !q.retry(retry);
-        CaptureQueue.Request newer = q.schedule("other", false);
+        CaptureQueue.Request newer = q.schedule("other", null);
         assert q.start(newer) == null;
         assert !q.retry(retry);
         assert q.finish(retry) == newer;
@@ -60,16 +72,16 @@ public final class CaptureQueueTest {
         q.invalidate();
         assert q.start(newer) == null;
         CaptureQueue failing = new CaptureQueue();
-        CaptureQueue.Request broken = failing.schedule("shop", true);
+        CaptureQueue.Request broken = failing.schedule("shop", target);
         assert failing.start(broken) == broken;
         assert failing.retry(broken);
         assert failing.start(broken) == broken;
         assert !failing.retry(broken);
         assert failing.finish(broken) == null;
-        CaptureQueue.Request afterFailure = failing.schedule("shop", true);
+        CaptureQueue.Request afterFailure = failing.schedule("shop", target);
         assert failing.start(afterFailure) == afterFailure;
         CaptureQueue errors = new CaptureQueue();
-        CaptureQueue.Request bad = errors.schedule("shop", true);
+        CaptureQueue.Request bad = errors.schedule("shop", target);
         assert errors.start(bad) == bad;
         int[] failures = {0};
         TranslationDispatch.start(() -> { throw new IllegalStateException("simulated"); }, () -> {
@@ -77,24 +89,24 @@ public final class CaptureQueueTest {
             errors.finish(bad);
         });
         assert failures[0] == 1;
-        CaptureQueue.Request after = errors.schedule("shop", true);
+        CaptureQueue.Request after = errors.schedule("shop", target);
         assert errors.start(after) == after;
         TranslationDispatch.start(() -> {}, () -> { throw new AssertionError("unexpected failure"); });
         assert errors.finish(after) == null;
         CaptureQueue capture = new CaptureQueue();
-        CaptureQueue.Request lost = capture.schedule("shop", true);
+        CaptureQueue.Request lost = capture.schedule("shop", target);
         assert capture.start(lost) == lost;
         assert capture.isLatest(lost);
         assert capture.expire(lost) == null;
         assert !capture.current(lost, "shop", false);
         assert !capture.retry(lost);
         assert capture.start(lost) == null;
-        CaptureQueue.Request slowCapture = capture.schedule("shop", false);
+        CaptureQueue.Request slowCapture = capture.schedule("shop", null);
         assert capture.start(slowCapture) == slowCapture;
         CaptureQueue.Request last = null;
         for (int i = 0; i < 10; i++) {
             capture.invalidate();
-            last = capture.schedule("shop", true);
+            last = capture.schedule("shop", target);
             assert capture.start(last) == null;
         }
         assert !capture.isLatest(slowCapture);
@@ -106,7 +118,7 @@ public final class CaptureQueueTest {
         assert capture.retry(last);
         assert capture.expire(last) == null; // no active timer during retry delay
         assert capture.start(last) == last;
-        CaptureQueue.Request debouncing = capture.schedule("other", false);
+        CaptureQueue.Request debouncing = capture.schedule("other", null);
         assert capture.expire(last) == null;
         assert capture.start(debouncing) == debouncing;
         assert capture.finish(debouncing) == null;
@@ -115,7 +127,7 @@ public final class CaptureQueueTest {
         System.out.println("Capture deadline recovery passed");
 
         CaptureQueue stalled = new CaptureQueue();
-        CaptureQueue.Request old = stalled.schedule("shop", false);
+        CaptureQueue.Request old = stalled.schedule("shop", null);
         assert stalled.start(old) == old;
         StringBuilder deliveries = new StringBuilder();
         TranslationDispatch batch = new TranslationDispatch();
@@ -123,7 +135,7 @@ public final class CaptureQueueTest {
         batch.seal(() -> { deliveries.append("released"); stalled.finish(old); });
         stalled.invalidate();
         batch.cancel();
-        CaptureQueue.Request replacement = stalled.schedule("shop", true);
+        CaptureQueue.Request replacement = stalled.schedule("shop", target);
         assert stalled.start(replacement) == replacement;
         late.accept("stale");
         batch.run();
@@ -143,7 +155,7 @@ public final class CaptureQueueTest {
         slow.accept("late");
         partial.run();
         assert "okpricedone".contentEquals(deliveries);
-        assert stalled.start(stalled.schedule("shop", false)) != null;
+        assert stalled.start(stalled.schedule("shop", null)) != null;
 
         TranslationDispatch normal = new TranslationDispatch();
         deliveries.setLength(0);
