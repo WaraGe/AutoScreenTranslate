@@ -117,7 +117,7 @@ public class ShoppingToolsTest {
         assert "쿠폰 적용가".equals(ShoppingTools.priceCaption("券后价:299.00元",t,true));
         assert "카트".equals(ShoppingTools.priceCaption("购物车 299元",t,true));
         assert ShoppingTools.priceCaption("原价399元",t,false)==null;
-        for (String invalid : new String[]{"原价299","原价299元起","满200减20元","不满299元",
+        for (String invalid : new String[]{"原价299","原价299元起送","原价0元起","299起","299元起拍","￥99999999起","满200减20元","不满299元",
                 "299元 399元","99-199元起","0-199元","99-99999999元","99元-199","99至￥199","定金100元尾款300元","运费另付10元","12GB+256GB"})
             assert ShoppingTools.priceCaption(invalid,t,true)==null : invalid;
         for (String sizes : new String[]{"2XL\n3XL", "XS\nXL", "２ＸＬ\n３ＸＬ", "S\nM\nL", "L\nXL\nXXL"}) {
@@ -177,7 +177,23 @@ public class ShoppingToolsTest {
         assert !ShoppingTools.splitOptions(offerBlock,offers,t,false, true);
         assert !ShoppingTools.splitOptions(offerBlock,offers,ShoppingTools.parseTerms("原价399元到手价299元=할인"),true, true);
         assert ShoppingTools.splitOptions("299元\n399元",java.util.Arrays.asList("299元","399元"),t,true, true);
-        assert !ShoppingTools.splitOptions("299元\n399元起",java.util.Arrays.asList("299元","399元起"),t,true, true);
+        for (String offer : new String[]{"299元起", "￥ ２９９ 起 ", "299.00 元　起", "CNY299起"}) {
+            assert "≈56,810원부터".equals(ShoppingTools.priceLabel(offer,190)) : offer;
+            assert "".equals(ShoppingTools.priceCaption(offer,t,false)) : offer;
+        }
+        assert "정가".equals(ShoppingTools.priceCaption("原价299元起",t,true));
+        assert "실구매가".equals(ShoppingTools.priceCaption("到手价：299元 起",t,true));
+        assert ShoppingTools.priceCaption("到手价299元起",t,false) == null;
+        assert ShoppingTools.priceLabel("99-199元起",190) == null;
+        assert ShoppingTools.priceLabel("299元起送",190).equals("≈56,810원");
+        assert "≈56,810원 / ≈56,810원부터".equals(ShoppingTools.priceLabel("299元 299元起",190));
+        String mixed = "299元\n399元起";
+        java.util.List<String> mixedRows = java.util.Arrays.asList("299元","399元起");
+        assert ShoppingTools.splitOptions(mixed,mixedRows,t,true,false);
+        assert !ShoppingTools.splitOptions(mixed,mixedRows,t,false,true);
+        assert !ShoppingTools.splitOptions(mixed,mixedRows,ShoppingTools.parseTerms("299元399元起=특가"),true,true);
+        assert !ShoppingTools.splitOptions("299元\n399元起送",java.util.Arrays.asList("299元","399元起送"),t,true,true);
+        System.out.println("Starting price checks passed");
         assert "카트".equals(ShoppingTools.translateTerm("购 物车",t));
         assert "펜".equals(ShoppingTools.translateTerm("笔",t));
         assert "미개봉".equals(ShoppingTools.translateTerm("未拆封",t));
