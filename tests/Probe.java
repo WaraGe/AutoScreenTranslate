@@ -961,6 +961,12 @@ public class Probe extends Instrumentation {
             tap("=번역",false);
             find("화면 번역");
             android.util.Log.i("ShopProbe","Glass navigation passed");
+            for (String source : new String[]{"일본어", "영어", "중국어"}) {
+                tap("원문 언어", false);
+                tap("=" + source + " → 한국어", false);
+                find("원문 언어  ·  " + source);
+            }
+            report.putString("sourceSwitch", "SOURCE_SWITCH_OK");
             if(!find("모든 앱에서 동작").isChecked())tap("모든 앱에서 동작",false);
             if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
             shell("am start -W -n test.ast.fixture/.Shop");

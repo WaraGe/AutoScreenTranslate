@@ -266,6 +266,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     if (translator != null) translator.close();
                     translator = null;
                     language = Prefs.source(this);
+                    updateFloatingButton();
                     modelReady = false;
                     retryAfter = 0;
                     ensureModel();
@@ -1333,7 +1334,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private void updateFloatingButton() {
         if (floatingButton == null) return;
         boolean on = Prefs.enabled(this);
-        floatingButton.setText(on ? "译→한 ON" : "译→한 OFF");
+        String from = language == ReadingMode.JAPANESE ? "日" : language == ReadingMode.ENGLISH ? "EN" : "译";
+        floatingButton.setText(from + (on ? "→한 ON" : "→한 OFF"));
         floatingButton.setTextColor(Color.WHITE);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(48f);

@@ -244,7 +244,10 @@ public class MainActivity extends Activity {
                     new int[]{0xff344e80,0xff1d305d});
             panel.setCornerRadius(dp(28));
             root.setBackground(panel);
-            TextView direction = body(Prefs.source(this).title + "    →    한국어");
+            Button direction = button("원문 언어  ·  " + Prefs.source(this).title + " → 한국어  ▾", this::chooseSource);
+            direction.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x35ffffff),
+                    new android.graphics.drawable.ColorDrawable(0x14000000), null));
             direction.setTextColor(0xffdbe6ff);
             root.addView(direction);
             boolean access = canCapture(), overlay = Settings.canDrawOverlays(this);
@@ -273,15 +276,6 @@ public class MainActivity extends Activity {
         }
         {
             LinearLayout root = section(page);
-            root.addView(title("원문 인식"));
-            root.addView(button("원문 언어  ·  " + Prefs.source(this).title, this::chooseSource));
-            root.addView(featureSwitch("작은 글씨 정밀 인식", Prefs.DETAIL, false));
-            root.addView(body("인식 너비를 최대 2,048px로 늘립니다. 처리 시간이 길어질 수 있어요."));
-            root.addView(featureSwitch("한 줄씩 따로 번역", Prefs.LINES, false));
-            root.addView(body("메뉴나 짧은 선택지는 켜고, 여러 줄로 이어지는 대사는 꺼 두세요. 가격 환산과 쇼핑 용어집은 중국어에서만 적용됩니다."));
-        }
-        {
-            LinearLayout root = section(page);
             root.addView(title("번역 대상"));
             Switch allApps = new Switch(this);
             allApps.setText("모든 앱에서 동작 (기본 꺼짐)");
@@ -292,14 +286,21 @@ public class MainActivity extends Activity {
                     Prefs.of(this).edit().putBoolean(Prefs.KEY_ALL_APPS, on).apply());
             root.addView(allApps);
             root.addView(button("추가 앱 선택  ·  " + Prefs.apps(this).size() + "개", this::chooseApps));
-            root.addView(body("모든 앱을 끄면 아래 쇼핑 앱과 직접 선택한 앱에서만 번역해요."));
-            root.addView(body("기본 대상은 타오바오와 티몰입니다. 아래 두 앱은 개별로 추가할 수 있습니다."));
+            root.addView(body("모든 앱을 끄면 타오바오·티몰과 직접 선택한 앱에서만 번역해요."));
             root.addView(featureSwitch("핀둬둬 · 拼多多", "pdd", false));
             root.addView(featureSwitch("1688 · 阿里巴巴", "ali1688", false));
         }
         {
             LinearLayout root = section(page);
 
+            root.addView(title("원문 인식"));
+            root.addView(featureSwitch("작은 글씨 정밀 인식", Prefs.DETAIL, false));
+            root.addView(body("인식 너비를 최대 2,048px로 늘립니다. 처리 시간이 길어질 수 있어요."));
+            root.addView(featureSwitch("한 줄씩 따로 번역", Prefs.LINES, false));
+            root.addView(body("메뉴나 짧은 선택지는 켜고, 여러 줄로 이어지는 대사는 꺼 두세요. 가격 환산과 쇼핑 용어집은 중국어에서만 적용됩니다."));
+        }
+        {
+            LinearLayout root = section(page);
             root.addView(title("오프라인 번역"));
             modelStatus = body("모델 상태 확인 중…");
             root.addView(modelStatus);
