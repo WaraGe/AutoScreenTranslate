@@ -13,7 +13,7 @@
 [![Android](https://img.shields.io/badge/Android-11%2B-green.svg)](#설치)
 [![Release](https://img.shields.io/github/v/release/WaraGe/AutoScreenTranslate)](https://github.com/WaraGe/AutoScreenTranslate/releases)
 
-Pause scrolling in Taobao or Tmall to see Korean translations over the original Chinese text. The labels disappear when you scroll again.
+Choose Chinese, Japanese or English on the translation tab. Pause scrolling in a selected app to see Korean labels over the original text. The labels disappear when you scroll again.
 
 <p align="center">
   <img src="assets/icons/ic_launcher_main.svg" width="96" alt="메인 아이콘" />
@@ -24,9 +24,13 @@ Pause scrolling in Taobao or Tmall to see Korean translations over the original 
   <img src="assets/icons/ic_launcher_alt5.svg" width="96" alt="대안 아이콘 5" />
 </p>
 
+## Reading options in 0.3.0
+
+Leave all-app access off and select individual readers or games in addition to the default shops. Enable detailed OCR for small print (up to 2048 px wide). Use separate lines for menus, or leave it off for wrapped dialogue. Shopping conversions and glossary entries apply only in Chinese mode. Vertical manga text is not specifically supported.
+
 ## Features
 
-After a pause of about 0.6 seconds, ML Kit reads Chinese text and translates it on the device. Once the model is downloaded, translation works offline.
+After a pause of about 0.6 seconds, ML Kit reads the selected language and translates it on the device. Once the model is downloaded, translation works offline.
 
 Tap the floating button to pause or resume automatic translation. Long-press to translate the current screen once, even when paused. Settings let you enable other apps, follow the system theme or choose light or dark mode, switch between six icons and check for updates. Automatic checks run daily.
 
@@ -42,7 +46,7 @@ Enable price and unit conversion, a shopping glossary, translation history, favo
 
 1. Download the latest APK from [Releases](https://github.com/WaraGe/AutoScreenTranslate/releases) and install it on Android 11 or later.
 2. Enable the accessibility service to detect scrolling and capture a single screen. Allow display over other apps for labels and the floating button.
-3. Download the Chinese translation model in Settings. Wi-Fi is recommended.
+3. Download the selected translation model on the translation tab. Wi-Fi is recommended.
 4. Open Taobao, scroll and pause.
 
 </div>

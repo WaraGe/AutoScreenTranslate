@@ -68,6 +68,7 @@ if [[ "${AST_TABLET:-0}" != 1 ]]; then
 fi
 grep -q PASSWORD_RESET_OK /tmp/probe
 grep -q OVERLAY_RESET_OK /tmp/probe
+grep -q SOURCE_SWITCH_OK /tmp/probe
 grep -q MODEL_RECOVERY_OK /tmp/probe
 grep -q PRICE_RANGE_ROWS_OK /tmp/probe
 grep -q STARTING_PRICE_ROWS_OK /tmp/probe

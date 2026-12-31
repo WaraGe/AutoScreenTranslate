@@ -25,6 +25,15 @@ final class Prefs {
     static final String KEY_BTN_X = "btn_x";
     static final String KEY_BTN_Y = "btn_y";
 
+    static final String SOURCE = "source_language";
+    static final String DETAIL = "ocr_detail";
+    static final String LINES = "ocr_lines";
+    static final String APPS = "extra_apps";
+    static ReadingMode source(Context c) { return ReadingMode.from(of(c).getString(SOURCE, "zh")); }
+    static java.util.Set<String> apps(Context c) {
+        return of(c).getStringSet(APPS, java.util.Collections.emptySet());
+    }
+
     private Prefs() {}
 
     static SharedPreferences of(Context c) {

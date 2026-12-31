@@ -244,7 +244,10 @@ public class MainActivity extends Activity {
                     new int[]{0xff344e80,0xff1d305d});
             panel.setCornerRadius(dp(28));
             root.setBackground(panel);
-            TextView direction = body("중국어    →    한국어");
+            Button direction = button("원문 언어  ·  " + Prefs.source(this).title + " → 한국어  ▾", this::chooseSource);
+            direction.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x35ffffff),
+                    new android.graphics.drawable.ColorDrawable(0x14000000), null));
             direction.setTextColor(0xffdbe6ff);
             root.addView(direction);
             boolean access = canCapture(), overlay = Settings.canDrawOverlays(this);
@@ -282,13 +285,22 @@ public class MainActivity extends Activity {
             allApps.setOnCheckedChangeListener((v, on) ->
                     Prefs.of(this).edit().putBoolean(Prefs.KEY_ALL_APPS, on).apply());
             root.addView(allApps);
-            root.addView(body("기본 대상은 타오바오와 티몰입니다. 아래 두 앱은 개별로 추가할 수 있습니다."));
+            root.addView(button("추가 앱 선택  ·  " + Prefs.apps(this).size() + "개", this::chooseApps));
+            root.addView(body("모든 앱을 끄면 타오바오·티몰과 직접 선택한 앱에서만 번역해요."));
             root.addView(featureSwitch("핀둬둬 · 拼多多", "pdd", false));
             root.addView(featureSwitch("1688 · 阿里巴巴", "ali1688", false));
         }
         {
             LinearLayout root = section(page);
 
+            root.addView(title("원문 인식"));
+            root.addView(featureSwitch("작은 글씨 정밀 인식", Prefs.DETAIL, false));
+            root.addView(body("인식 너비를 최대 2,048px로 늘립니다. 처리 시간이 길어질 수 있어요."));
+            root.addView(featureSwitch("한 줄씩 따로 번역", Prefs.LINES, false));
+            root.addView(body("메뉴나 짧은 선택지는 켜고, 여러 줄로 이어지는 대사는 꺼 두세요. 가격 환산과 쇼핑 용어집은 중국어에서만 적용됩니다."));
+        }
+        {
+            LinearLayout root = section(page);
             root.addView(title("오프라인 번역"));
             modelStatus = body("모델 상태 확인 중…");
             root.addView(modelStatus);
@@ -304,7 +316,7 @@ public class MainActivity extends Activity {
             root.addView(title("시작하기"));
             root.addView(body("① 접근성과 다른 앱 위 표시를 허용하세요.\n"
                     + "② 번역 모델을 한 번 다운로드하세요.\n"
-                    + "③ 타오바오를 열고 스크롤하다 멈추면 자동으로 번역됩니다.\n"
+                    + "③ 대상 앱을 열고 스크롤하다 멈추면 자동으로 번역됩니다.\n"
                     + "플로팅 버튼(译→한)을 짧게 누르면 자동 번역을 켜고 끕니다.\n길게 누르면 OFF 상태에서도 현재 화면만 번역합니다."));
         }
         } else if(index == 1) {
@@ -586,8 +598,7 @@ public class MainActivity extends Activity {
                     + "자동 재번역·자막 모드 (영상 자막 따라가기)\n"
                     + "AI 번역 엔진 (문맥 번역, 본인 API 키)\n"
                     + "기록 내보내기·동기화\n"
-                    + "만화 모드 (세로쓰기)\n"
-                    + "일본어·영어 등 추가 언어팩"));
+                    + "만화 모드 (세로쓰기)"));
             root.addView(button("Pro 출시 알림 받기 (GitHub 릴리즈 구독)", () -> {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
@@ -862,10 +873,55 @@ public class MainActivity extends Activity {
         statusCheck = null;
     }
 
+    private void chooseSource() {
+        ReadingMode[] modes = ReadingMode.values();
+        String[] labels = new String[modes.length];
+        for (int i = 0; i < modes.length; i++) labels[i] = modes[i].title + " → 한국어";
+        new android.app.AlertDialog.Builder(this).setTitle("원문 언어")
+                .setSingleChoiceItems(labels, Prefs.source(this).ordinal(), (dialog, which) -> {
+                    dialog.dismiss();
+                    if (modes[which] == Prefs.source(this)) return;
+                    cancelStatusCheck();
+                    if (download != null) { download.cancel(); closeDownload(); }
+                    Prefs.of(this).edit().putString(Prefs.SOURCE, modes[which].code).apply();
+                    showPage();
+                }).setNegativeButton("취소", null).show();
+    }
+
+    private void chooseApps() {
+        java.util.Set<String> picked = new java.util.HashSet<>(Prefs.apps(this));
+        java.util.Map<String, String> names = new java.util.HashMap<>();
+        for (String pkg : picked) names.put(pkg, pkg);
+        android.content.pm.PackageManager pm = getPackageManager();
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (android.content.pm.ResolveInfo info : pm.queryIntentActivities(intent, 0)) {
+            String pkg = info.activityInfo.packageName;
+            if (!getPackageName().equals(pkg) && !ShopSettings.supports(pkg, true, true))
+                names.put(pkg, info.loadLabel(pm) + "  ·  " + pkg);
+        }
+        java.util.List<String> ids = new java.util.ArrayList<>(names.keySet());
+        java.text.Collator order = java.text.Collator.getInstance();
+        ids.sort((a, b) -> order.compare(names.get(a), names.get(b)));
+        String[] labels = new String[ids.size()];
+        boolean[] checked = new boolean[ids.size()];
+        for (int i = 0; i < ids.size(); i++) {
+            labels[i] = names.get(ids.get(i));
+            checked[i] = picked.contains(ids.get(i));
+        }
+        showPrivateDialog(new android.app.AlertDialog.Builder(this).setTitle("추가 앱 선택")
+                .setMultiChoiceItems(labels, checked, (dialog, i, on) -> {
+                    if (on) picked.add(ids.get(i)); else picked.remove(ids.get(i));
+                }).setNegativeButton("취소", null)
+                .setPositiveButton("저장", (dialog, which) -> {
+                    Prefs.of(this).edit().putStringSet(Prefs.APPS, picked).apply();
+                    showPage();
+                }).create());
+    }
+
     private void refreshModelStatus() {
         cancelStatusCheck();
         if (download != null) {
-            modelStatus.setText("중국어·한국어 모델 다운로드 중…");
+            modelStatus.setText(Prefs.source(this).title + " → 한국어 모델 다운로드 중…");
             return;
         }
         ModelRefresh<String> check = new ModelRefresh<>(message -> {
@@ -880,22 +936,24 @@ public class MainActivity extends Activity {
         TranslationDispatch.start(() -> queryModels(check), check);
     }
 
-    private static void queryModels(ModelRefresh<String> check) {
+    private void queryModels(ModelRefresh<String> check) {
+        ReadingMode mode = Prefs.source(this);
         RemoteModelManager manager = RemoteModelManager.getInstance();
-        TranslateRemoteModel zh = new TranslateRemoteModel.Builder(TranslateLanguage.CHINESE).build();
         TranslateRemoteModel ko = new TranslateRemoteModel.Builder(TranslateLanguage.KOREAN).build();
-        com.google.android.gms.tasks.Task<Boolean> source = manager.isModelDownloaded(zh);
+        com.google.android.gms.tasks.Task<Boolean> source = mode == ReadingMode.ENGLISH
+                ? com.google.android.gms.tasks.Tasks.forResult(true)
+                : manager.isModelDownloaded(new TranslateRemoteModel.Builder(mode.code).build());
         com.google.android.gms.tasks.Task<Boolean> target = manager.isModelDownloaded(ko);
         com.google.android.gms.tasks.Tasks.whenAllComplete(source, target).addOnCompleteListener(done -> {
             if (!source.isSuccessful() || !target.isSuccessful()) {
                 check.run();
                 return;
             }
-            boolean chinese = Boolean.TRUE.equals(source.getResult());
+            boolean sourceReady = Boolean.TRUE.equals(source.getResult());
             boolean korean = Boolean.TRUE.equals(target.getResult());
-            String missing = chinese ? "한국어" : korean ? "중국어" : "중국어·한국어";
-            check.finish(chinese && korean
-                    ? "중국어·한국어 모델 준비 완료. 오프라인 번역 가능"
+            String missing = sourceReady ? "한국어" : korean ? mode.title : mode.title + "·한국어";
+            check.finish(sourceReady && korean
+                    ? mode.title + " → 한국어 모델 준비 완료. 오프라인 번역 가능"
                     : missing + " 모델이 필요합니다. 아래 버튼으로 다운로드하세요 (Wi-Fi 권장)");
         });
     }
@@ -928,7 +986,7 @@ public class MainActivity extends Activity {
         modelHandler.postDelayed(attempt, ModelRefresh.DOWNLOAD_TIMEOUT_MS);
         TranslationDispatch.start(() -> {
             downloadClient = Translation.getClient(new TranslatorOptions.Builder()
-                    .setSourceLanguage(TranslateLanguage.CHINESE)
+                    .setSourceLanguage(Prefs.source(this).code)
                     .setTargetLanguage(TranslateLanguage.KOREAN)
                     .build());
             downloadClient.downloadModelIfNeeded(new DownloadConditions.Builder().build())

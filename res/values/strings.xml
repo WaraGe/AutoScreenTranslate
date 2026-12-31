@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AutoScreenTranslate</string>
-    <string name="accessibility_description">스크롤이 멈추면 화면의 중국어를 기기 안에서 인식·번역해 한국어 라벨로 보여줍니다. 캡처 이미지는 저장하거나 전송하지 않습니다.</string>
+    <string name="accessibility_description">스크롤이 멈추면 선택한 앱의 중국어·일본어·영어를 기기 안에서 인식·번역해 한국어 라벨로 보여줍니다. 캡처 이미지는 저장하거나 전송하지 않습니다.</string>
 </resources>

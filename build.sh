@@ -5,11 +5,11 @@
 #   -> zipalign -> apksigner (fixed release certificate)
 # Requires: JDK 17, Android SDK platform 35 + build-tools 35.0.0,
 # python3 + Pillow (icon generation; icons are text source, not committed PNGs).
-# Env: ANDROID_HOME (required), JAVA_HOME (optional), VERSION (default 0.2.53)
+# Env: ANDROID_HOME (required), JAVA_HOME (optional), VERSION (default 0.3.0)
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${VERSION:-0.2.53}"
+VERSION="${VERSION:-0.3.0}"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME}}"
 TOOLS="$SDK/build-tools/35.0.0"
 ANDROID_JAR="$SDK/platforms/android-35/android.jar"
@@ -25,6 +25,7 @@ mkdir -p "$WORK"/{classes,dex,gen,libs,assets,merged-res}
 
 # Run request ordering checks before downloading dependencies.
 "$JAVAC" -encoding UTF-8 --release 8 -d "$WORK/tests" \
+    src/io/github/warage/autoscreentranslate/ReadingMode.java tests/ReadingModeTest.java \
     src/io/github/warage/autoscreentranslate/CaptureQueue.java src/io/github/warage/autoscreentranslate/TranslationDispatch.java tests/CaptureQueueTest.java \
     src/io/github/warage/autoscreentranslate/ShopSettings.java tests/ShopSettingsTest.java \
     src/io/github/warage/autoscreentranslate/ShoppingTools.java tests/ShoppingToolsTest.java \
@@ -34,6 +35,7 @@ mkdir -p "$WORK"/{classes,dex,gen,libs,assets,merged-res}
     src/io/github/warage/autoscreentranslate/SpeechSession.java tests/SpeechSessionTest.java \
     src/io/github/warage/autoscreentranslate/LauncherIcons.java tests/LauncherIconsTest.java \
     src/io/github/warage/autoscreentranslate/DockPosition.java tests/DockPositionTest.java
+java -ea -cp "$WORK/tests" io.github.warage.autoscreentranslate.ReadingModeTest
 java -ea -cp "$WORK/tests" io.github.warage.autoscreentranslate.ShoppingToolsTest
 java -ea -cp "$WORK/tests" io.github.warage.autoscreentranslate.UpdateScheduleTest
 java -ea -cp "$WORK/tests" io.github.warage.autoscreentranslate.ModelRefreshTest
