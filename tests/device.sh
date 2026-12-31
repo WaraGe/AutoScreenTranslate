@@ -56,10 +56,12 @@ grep -q GLOSSARY_ROTATION_OK /tmp/probe
 grep -q RATE_ROTATION_OK /tmp/probe
 grep -q HISTORY_VOICE_OK /tmp/probe
 grep -q HISTORY_REFRESH_OK /tmp/probe
+grep -q KEEP_FAVORITES_OK /tmp/probe
 if [[ "${AST_TABLET:-0}" != 1 ]]; then
     grep -q HISTORY_SPEECH_TOGGLE_OK /tmp/probe
     grep -q PRIVATE_WINDOWS_OK /tmp/probe
     grep -q HISTORY_RATE_OK /tmp/probe
+    grep -q KEEP_WHILE_OFF_OK /tmp/probe
     grep -q HISTORY_FILTER_ROTATION_OK /tmp/probe
 fi
 grep -q PASSWORD_RESET_OK /tmp/probe

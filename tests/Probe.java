@@ -237,6 +237,32 @@ public class Probe extends Instrumentation {
             add.invoke(null, ctx, batch, Collections.singleton("购物车"));
             if (!updated.equals(data.getString("history_json", "")))
                 throw new AssertionError("Partial fallback replaced a complete translation");
+
+            java.lang.reflect.Method keep = type.getDeclaredMethod("clearNonFavorites", android.content.Context.class);
+            keep.setAccessible(true);
+            settings.edit().putBoolean("feat_history", false).apply();
+            seed.getJSONObject(1).put("f", true).put("extra", "preserve");
+            data.edit().putString("history_json", seed.toString()).apply();
+            if (!(Boolean) keep.invoke(null, ctx)) throw new AssertionError("Selective clear failed");
+            org.json.JSONArray favorites = new org.json.JSONArray(data.getString("history_json", ""));
+            if (favorites.length() != 2 || !favorites.getJSONObject(0).toString().equals(seed.getJSONObject(1).toString())
+                    || !favorites.getJSONObject(1).toString().equals(seed.getJSONObject(99).toString()))
+                throw new AssertionError("Favorites changed during cleanup");
+            for (String invalid : new String[]{"[{\"f\":false},null,{\"f\":true}]", "[{}]", "broken"}) {
+                data.edit().putString("history_json", invalid).apply();
+                if ((Boolean) keep.invoke(null, ctx) || !invalid.equals(data.getString("history_json", "")))
+                    throw new AssertionError("Damaged history was rewritten");
+            }
+            java.lang.reflect.Method hasData = type.getDeclaredMethod("hasSavedData", android.content.Context.class);
+            hasData.setAccessible(true);
+            data.edit().putInt("history_json", 7).apply();
+            if (!(Boolean) hasData.invoke(null, ctx) || (Boolean) keep.invoke(null, ctx)
+                    || data.getInt("history_json", 0) != 7)
+                throw new AssertionError("Unexpected history type lost");
+            data.edit().putString("history_json", "[{\"f\":false}]").apply();
+            if (!(Boolean) keep.invoke(null, ctx) || data.contains("history_json")
+                    || settings.getBoolean("feat_history", true))
+                throw new AssertionError("Cleanup with no favorites failed");
         } finally {
             data.edit().remove("history_json").apply();
             settings.edit().remove("feat_history").apply();
@@ -725,6 +751,7 @@ public class Probe extends Instrumentation {
             report.putString("manualWindow", "MANUAL_WINDOW_OK");
             verifyHistoryRefresh(targetContext.getClassLoader());
             report.putString("refreshHistory", "HISTORY_REFRESH_OK");
+            report.putString("keepFavorites", "KEEP_FAVORITES_OK");
             verifyHistoryVoice(targetContext.getClassLoader());
             report.putString("voice", "HISTORY_VOICE_OK");
             verifyModelRecovery(targetContext.getClassLoader());
@@ -1576,6 +1603,42 @@ public class Probe extends Instrumentation {
                     throw new AssertionError("Record remained");
                 find("≈");
                 android.util.Log.i("ShopProbe","Individual deletion preserved price");
+                // Favorite the remaining price, then capture the cart again.
+                tap("=☆", false);
+                find("=★");
+                shell("am start -W --activity-clear-top -n test.ast.fixture/.Shop");
+                find("购物车");
+                SystemClock.sleep(2800);
+                tap("译→한 OFF", true);
+                find("원문");
+                shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+                SystemClock.sleep(1400);
+                tap("=기록", false);
+                find("장바구니");
+                find("=★");
+                tap("번역 기록 저장", false);
+                tap("즐겨찾기만 남기기", false);
+                find("즐겨찾기 외의 기록을 삭제할까요?");
+                tap("취소", false);
+                tap("번역 기록 저장", false);
+                find("장바구니");
+                tap("번역 기록 저장", false);
+                tap("즐겨찾기만 남기기", false);
+                find("즐겨찾기 외의 기록을 삭제할까요?");
+                tap("=삭제", false);
+                if (find("번역 기록 저장").isChecked())
+                    throw new AssertionError("Selective cleanup enabled recording");
+                visible = new StringBuilder();
+                if (lookup(ui.getRootInActiveWindow(), "≈") != null)
+                    throw new AssertionError("Favorite exposed while recording off");
+                tap("번역 기록 저장", false);
+                find("≈59,800원");
+                find("=★");
+                checkPrivateWindows(1);
+                visible = new StringBuilder();
+                if (lookup(ui.getRootInActiveWindow(), "장바구니") != null)
+                    throw new AssertionError("Non-favorite survived cleanup");
+                report.putString("keepWhileOff", "KEEP_WHILE_OFF_OK");
                 tap("번역 기록 저장", false);
                 find("기록 저장이 꺼져 있어요. 이전 기록");
                 checkPrivateWindows(0);
