@@ -1184,6 +1184,29 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Price captions missing from comparison rows: " + visible);
             tap("닫기",false);
             report.putString("offers", "OFFER_ROWS_OK");
+            // Keep a lower bound distinct from the fixed price beside it.
+            runOnMainSync(() -> {
+                android.widget.TextView options = Changing.option.get();
+                options.setTextSize(34);
+                options.setText("原价399元\n到手价299元起");
+            });
+            SystemClock.sleep(1500);
+            tap("译→한 OFF",true);
+            find("원문");
+            tap("비교",false);
+            find("비교 항목 선택");
+            int startingRows = 0;
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo w : ui.getWindows()) {
+                startingRows += countOptions(w.getRoot());
+                lookup(w.getRoot(), "=<scan>");
+            }
+            if (startingRows != 2 || visible.indexOf("정가 ≈75,810원") < 0
+                    || visible.indexOf("75,810원부터") >= 0
+                    || visible.indexOf("실구매가 ≈56,810원부터") < 0)
+                throw new AssertionError("Starting price qualifier lost or misplaced: " + visible);
+            tap("닫기",false);
+            report.putString("startingPrices", "STARTING_PRICE_ROWS_OK");
             // Both endpoints must stay with the correct caption, even when OCR
             // merges these two adjacent offers into a single text block.
             runOnMainSync(() -> {

@@ -146,6 +146,18 @@ final class ShoppingTools {
                 || (range.group(4) != null && range.group(5) != null);
     }
 
+    // A standalone terminal 起 marks a lower bound. Never strip it from
+    // 起送, 起拍 or other prose, or apply it to both ends of a range.
+    private static boolean startingPrice(String text, Matcher amount) {
+        int tail = amount.end();
+        return text.endsWith("起") && (tail == text.length() - 1
+                || (tail == text.length() - 2 && text.charAt(tail) == ' '));
+    }
+
+    private static double singleAmount(Matcher amount) {
+        return parseNum(amount.group(2)) * (amount.group(3) != null ? 10000 : 1);
+    }
+
     // Only a complete price or range (optionally preceded by an exact
     // shopping term) is safe to render without translating the whole line.
     // Empty caption means price alone. Null retains the ML path for prose.
@@ -153,8 +165,8 @@ final class ShoppingTools {
         if (src.length() > 96 || !looksLikePrice(src)) return null;
         String text = normalize(src).trim();
         Matcher m = PRICE.matcher(text);
-        if (!m.find() || m.end() != text.length()
-                || (m.group(1) == null && m.group(4) == null)) {
+        if (!m.find() || (m.end() != text.length() && !startingPrice(text, m))
+                || (m.group(1) == null && m.group(4) == null) || !validAmount(singleAmount(m))) {
             m = RANGE.matcher(text);
             if (!m.find() || m.end() != text.length() || !currencyRange(m)
                     || !validAmount(rangeStart(m)) || !validAmount(rangeEnd(m))) return null;
@@ -271,10 +283,11 @@ final class ShoppingTools {
 
     static String priceLabel(String src, float rate) {
         if (src.length() > 1024 || !looksLikePrice(src)) return null;
-        String text = normalize(src);
+        String text = normalize(src).trim();
         Matcher range = RANGE.matcher(text);
         while (range.find()) {
             if (!currencyRange(range)) continue;
+            if (startingPrice(text, range)) return null;
             String a = won(rangeStart(range), rate);
             String b = won(rangeEnd(range), rate);
             if (a != null && b != null) return "≈" + a + "~" + b + "원";
@@ -285,8 +298,8 @@ final class ShoppingTools {
             if (m.group(1) == null && m.group(4) == null) continue;
             if (RANGE_LEFT.matcher(text).region(Math.max(0, m.start() - 4), m.start()).find()
                     || RANGE_RIGHT.matcher(text).region(m.end(), text.length()).lookingAt()) continue;
-            String amount = won(parseNum(m.group(2)) * (m.group(3) != null ? 10000 : 1), rate);
-            if (amount != null) values.add("≈" + amount + "원");
+            String amount = won(singleAmount(m), rate);
+            if (amount != null) values.add("≈" + amount + (startingPrice(text, m) ? "원부터" : "원"));
         }
         return values.isEmpty() ? null : String.join(" / ", values);
     }

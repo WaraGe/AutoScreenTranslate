@@ -66,6 +66,7 @@ grep -q PASSWORD_RESET_OK /tmp/probe
 grep -q OVERLAY_RESET_OK /tmp/probe
 grep -q MODEL_RECOVERY_OK /tmp/probe
 grep -q PRICE_RANGE_ROWS_OK /tmp/probe
+grep -q STARTING_PRICE_ROWS_OK /tmp/probe
 grep -q WEIGHT_RANGE_ROWS_OK /tmp/probe
 grep -q REPEATED_UNITS_OK /tmp/probe
 grep -q COLOR_DEADLINE_OK /tmp/probe
