@@ -28,7 +28,7 @@ final class UpdateChecker {
             "https://api.github.com/repos/WaraGe/AutoScreenTranslate/releases/latest";
     private static final String KEY_LAST_CHECK = "update_last_check";
     private static final String KEY_LAST_ATTEMPT = "update_last_attempt";
-    static final String CURRENT_VERSION = "0.2.48";
+    static final String CURRENT_VERSION = "0.2.49";
 
     private UpdateChecker() {}
 

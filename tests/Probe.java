@@ -843,8 +843,23 @@ public class Probe extends Instrumentation {
             find("쇼핑 도구");
             SystemClock.sleep(450);
             shell("screencap -p /sdcard/shopping.png");
+            // Rotate twice with both a pending decimal rate and a private glossary open.
+            AccessibilityNodeInfo rate = find("icon:위안 환율");
+            String savedRate = rate.getText().toString();
+            Bundle edit = new Bundle();
+            edit.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "214.50");
+            if (!rate.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, edit))
+                throw new AssertionError("Could not enter rate preview");
+            find("예시  ¥100  ≈21,450원");
             checkGlossaryRotation();
             report.putString("glossaryRotation", "GLOSSARY_ROTATION_OK");
+            if (!find("=214.50").isEditable()) throw new AssertionError("Rate draft lost");
+            find("예시  ¥100  ≈21,450원");
+            tap("=기록",false);
+            tap("=쇼핑",false);
+            if (!savedRate.contentEquals(find("icon:위안 환율").getText()))
+                throw new AssertionError("Rate preview overwrote saved rate");
+            report.putString("rateRotation", "RATE_ROTATION_OK");
             tap("=기록",false);
             find("저장 및 읽기");
             SystemClock.sleep(450);
