@@ -389,10 +389,12 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             if (!currentPackage.contentEquals(pkg) || event.getWindowId() != activeWindow) return;
             int changes = event.getContentChangeTypes();
-            // Replacing a product card can report only SUBTREE, even if all of
-            // its text changed. A one-shot snapshot must not follow the new card.
+            // A replaced card may report only SUBTREE. An image or canvas
+            // can change its visible price/option with only a description
+            // event. Use the flags alone, never the description itself.
             boolean contentChanged = (changes & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
-                    | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE)) != 0;
+                    | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+                    | AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION)) != 0;
             if (!Prefs.enabled(this)) {
                 if (contentChanged) cancelScreen();
             } else if ((changes == 0 || contentChanged) && isTargetApp(currentPackage)) {
