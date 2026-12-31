@@ -87,7 +87,33 @@ final class HistoryStore {
 
     static synchronized boolean hasSavedData(Context c) {
         // Allow removal even if an old entry cannot be parsed.
-        return !"[]".equals(prefs(c).getString(KEY, "[]"));
+        SharedPreferences data = prefs(c);
+        try {
+            return !"[]".equals(data.getString(KEY, "[]"));
+        } catch (ClassCastException invalidType) {
+            return data.contains(KEY);
+        }
+    }
+
+    // Re-read at confirmation time, even while recording is off. load() can
+    // return a partial list on malformed input, so never rewrite from it here.
+    static synchronized boolean clearNonFavorites(Context c) {
+        SharedPreferences data = prefs(c);
+        try {
+            JSONArray rows = new JSONArray(data.getString(KEY, "[]"));
+            JSONArray kept = new JSONArray();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.getJSONObject(i);
+                if (!(row.opt("f") instanceof Boolean)) return false;
+                if (row.getBoolean("f")) kept.put(row);
+            }
+            if (kept.length() == rows.length()) return true;
+            if (kept.length() == 0) clear(c);
+            else data.edit().putString(KEY, kept.toString()).apply();
+            return true;
+        } catch (org.json.JSONException | ClassCastException malformed) {
+            return false;
+        }
     }
 
     static synchronized void clear(Context c) {

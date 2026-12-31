@@ -385,7 +385,22 @@ public class MainActivity extends Activity {
 
             root.addView(title("번역 기록·즐겨찾기"));
             boolean recording = Prefs.history(this);
-            boolean retained = !recording && HistoryStore.hasSavedData(this);
+            boolean retained = HistoryStore.hasSavedData(this);
+            if (retained) {
+                root.addView(button("즐겨찾기만 남기기", () -> {
+                    new android.app.AlertDialog.Builder(this)
+                        .setTitle("즐겨찾기 외의 기록을 삭제할까요?")
+                        .setMessage("별표를 표시한 기록만 남습니다. 즐겨찾기가 없으면 모든 기록이 삭제됩니다. 삭제한 기록은 복구할 수 없습니다.")
+                        .setNegativeButton("취소", null)
+                        .setPositiveButton("삭제", (dialog, which) -> {
+                            boolean ok = HistoryStore.clearNonFavorites(this);
+                            if (ok) buildUi();
+                            Toast.makeText(this, ok ? "즐겨찾기 외의 기록을 정리했어요."
+                                    : "즐겨찾기를 확인할 수 없어 기록을 변경하지 않았어요.",
+                                    Toast.LENGTH_SHORT).show();
+                        }).show();
+                }));
+            }
             if (!recording) {
                 root.addView(body(retained
                         ? "기록 저장이 꺼져 있어요. 이전 기록은 이 기기에 남아 있습니다. 저장을 다시 켜지 않고도 삭제할 수 있어요."
