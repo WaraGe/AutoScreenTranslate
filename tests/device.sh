@@ -79,6 +79,8 @@ grep -q MANUAL_SUBTREE_RESET_OK /tmp/probe
 grep -q MANUAL_WINDOW_OK /tmp/probe
 grep -q MANUAL_PICTURE_RESET_OK /tmp/probe
 grep -q AUTO_PICTURE_REFRESH_OK /tmp/probe
+grep -q MANUAL_SELECTION_RESET_OK /tmp/probe
+grep -q AUTO_SELECTION_REFRESH_OK /tmp/probe
 grep -q REVEALED_PASSWORD_OK /tmp/probe
 grep -q LABEL_FIT_OK /tmp/probe
 grep -q DOCK_RELEASE_OK /tmp/probe

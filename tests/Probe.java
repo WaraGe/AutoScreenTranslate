@@ -466,6 +466,7 @@ public class Probe extends Instrumentation {
     // unchanged. The accessibility description contains no OCR answer.
     private static final class PictureOption extends android.widget.TextView {
         String glyph;
+        String description, state;
         PictureOption(android.content.Context context) { super(context); }
 
         @Override protected void onDraw(android.graphics.Canvas canvas) {
@@ -481,22 +482,54 @@ public class Probe extends Instrumentation {
 
         @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);
-            if (glyph != null) info.setContentDescription("红".equals(glyph) ? "Option A" : "Option B");
+            if (glyph == null) return;
+            info.setContentDescription(description);
+            info.setStateDescription(state);
         }
     }
 
     private void changePicture(String glyph) throws Exception {
+        changePicture(glyph, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION);
+    }
+
+    private void changePicture(String glyph, int type, int flags) throws Exception {
         AccessibilityEvent event = ui.executeAndWaitForEvent(() -> runOnMainSync(() -> {
             PictureOption view = (PictureOption) Changing.option.get();
             view.glyph = glyph;
+            String label = "红".equals(glyph) ? "Option A" : "Option B";
+            if (flags == AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION) view.state = label;
+            if (flags == AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION) view.description = label;
             view.invalidate();
-            AccessibilityEvent update = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
-            update.setContentChangeTypes(AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION);
+            AccessibilityEvent update = AccessibilityEvent.obtain(type);
+            if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) update.setContentChangeTypes(flags);
             view.sendAccessibilityEventUnchecked(update);
-        }), e -> e.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        }), e -> e.getEventType() == type
                 && "test.ast.fixture".contentEquals(String.valueOf(e.getPackageName()))
-                && e.getContentChangeTypes() == AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION, 5000);
+                && e.getContentChangeTypes() == flags, 5000);
         event.recycle();
+    }
+
+    // The backing text never changes. Only the canvas shows the selected color.
+    private void checkOptionEvent(boolean auto, String glyph, int type, int flags) throws Exception {
+        find("원문");
+        if (!auto) {
+            tap("비교", false);
+            find("비교 항목 선택");
+        }
+        changePicture(glyph, type, flags);
+        SystemClock.sleep(1800);
+        if (!auto) {
+            assertManualResultCleared();
+            visible = new StringBuilder();
+            for (AccessibilityWindowInfo w : ui.getWindows())
+                if (countOptions(w.getRoot()) != 0 || lookup(w.getRoot(), "비교 항목 선택") != null)
+                    throw new AssertionError("Comparison survived selection change");
+            tap("译→한 OFF", true);
+        }
+        tap("비교", false);
+        find("红".equals(glyph) ? "红   ·   빨강" : "黑   ·   검정");
+        tap("닫기", false);
     }
 
     void assertManualResultCleared() {
@@ -1126,6 +1159,10 @@ public class Probe extends Instrumentation {
             find("红   ·   빨강");
             tap("닫기",false);
             report.putString("manualPicture", "MANUAL_PICTURE_RESET_OK");
+            checkOptionEvent(false, "黑", AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                    AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION);
+            checkOptionEvent(false, "红", AccessibilityEvent.TYPE_VIEW_SELECTED, 0);
+            report.putString("manualSelection", "MANUAL_SELECTION_RESET_OK");
 
             tap("译→한 OFF",false);
             find("원문");
@@ -1134,6 +1171,10 @@ public class Probe extends Instrumentation {
             tap("비교",false);
             find("黑   ·   검정");
             tap("닫기",false);
+            checkOptionEvent(true, "红", AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                    AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION);
+            checkOptionEvent(true, "黑", AccessibilityEvent.TYPE_VIEW_SELECTED, 0);
+            report.putString("autoSelection", "AUTO_SELECTION_REFRESH_OK");
             tap("译→한 ON",false);
             find("译→한 OFF");
             runOnMainSync(() -> ((PictureOption) Changing.option.get()).glyph = null);
