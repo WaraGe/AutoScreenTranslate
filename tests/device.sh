@@ -54,6 +54,8 @@ mkdir -p previews
 for page in home shopping history settings; do adb pull "/sdcard/$page.png" previews/ || true; done
 grep -q GLOSSARY_ROTATION_OK /tmp/probe
 grep -q RATE_ROTATION_OK /tmp/probe
+grep -q TAB_RELEASE_OK /tmp/probe
+grep -q TAB_KEYBOARD_OK /tmp/probe
 grep -q HISTORY_VOICE_OK /tmp/probe
 grep -q HISTORY_REFRESH_OK /tmp/probe
 grep -q KEEP_FAVORITES_OK /tmp/probe

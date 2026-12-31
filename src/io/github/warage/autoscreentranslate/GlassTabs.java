@@ -17,6 +17,7 @@ final class GlassTabs extends LinearLayout {
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     final boolean dark;
     int selected;
+    private boolean tracking;
     float position, lift;
     ValueAnimator motion;
     static GradientDrawable glass(Context c, int radius, boolean strong) {
@@ -42,13 +43,19 @@ final class GlassTabs extends LinearLayout {
         setWillNotDraw(false);
         for(int i=0;i<4;i++) {
             final int n=i;
-            TextView t=new TextView(c);
+            TextView t=new TextView(c) {
+                @Override public CharSequence getAccessibilityClassName() {
+                    return Button.class.getName();
+                }
+            };
+            t.setFocusable(true);
+            t.setOnFocusChangeListener((view, focused) -> invalidate());
             t.setGravity(Gravity.CENTER);
             t.setText(LABELS[i]);
             t.setTypeface(Typeface.DEFAULT_BOLD);
             t.setTextSize(12);
             t.setPadding(0,(int)(26*d),0,0);
-            t.setOnClickListener(v->choose(n));
+            t.setOnClickListener(v->settle(n,true));
             t.setSelected(i==index);
             addView(t,new LayoutParams(0,-1,1));
         }
@@ -65,13 +72,16 @@ final class GlassTabs extends LinearLayout {
         }
         invalidate();
     }
-    private void choose(int n) {
+    private void settle(int n, boolean commit) {
+        tracking=false;
         if(motion!=null)motion.cancel();
         float from=position, size=lift;
-        selected=n;
-        for(int i=0;i<4;i++)getChildAt(i).setSelected(n==i);
+        if (commit) {
+            selected=n;
+            for(int i=0;i<4;i++)getChildAt(i).setSelected(n==i);
+        }
         motion=ValueAnimator.ofFloat(0,1);
-        motion.setDuration(340);
+        motion.setDuration(commit ? 340 : 200);
         motion.setInterpolator(new OvershootInterpolator(.85f));
         motion.addUpdateListener(a->{
             float f=(Float)a.getAnimatedValue();
@@ -80,29 +90,30 @@ final class GlassTabs extends LinearLayout {
             update();
         });
         motion.start();
-        listener.open(n);
+        if (commit) listener.open(n);
     }
     @Override public boolean onInterceptTouchEvent(MotionEvent e){return true;}
     @Override public boolean onTouchEvent(MotionEvent e){
-        if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){
-            if(motion!=null) motion.cancel();
-            final float from=position, size=lift;
-            motion=ValueAnimator.ofFloat(0,1);
-            motion.setDuration(200);
-            motion.addUpdateListener(a->{
-                float f=(Float)a.getAnimatedValue();
-                position=from+(selected-from)*f;
-                lift=Math.max(0,size*(1-f));
-                update();
-            });
-            motion.start();
+        int action=e.getActionMasked();
+        if (action==MotionEvent.ACTION_DOWN) {
+            if (motion!=null) motion.cancel();
+            tracking=true;
+        }
+        // Once a second finger joins, no later UP may activate a tab.
+        if (!tracking) return true;
+        if (action==MotionEvent.ACTION_CANCEL || e.getPointerCount()!=1
+                || (action==MotionEvent.ACTION_UP && (e.getX()<0 || e.getX()>=getWidth()
+                || e.getY()<0 || e.getY()>=getHeight()))) {
+            settle(selected,false);
             return true;
         }
-        if(e.getActionMasked()==MotionEvent.ACTION_DOWN && motion!=null) motion.cancel();
         position=Math.max(0,Math.min(3,e.getX()*4/Math.max(1,getWidth())-.5f));
         lift=1;
         update();
-        if(e.getActionMasked()==MotionEvent.ACTION_UP)getChildAt(Math.round(position)).performClick();
+        if(action==MotionEvent.ACTION_UP) {
+            tracking=false;
+            getChildAt(Math.round(position)).performClick();
+        }
         return true;
     }
     @Override protected void onDraw(Canvas c) {
@@ -118,6 +129,13 @@ final class GlassTabs extends LinearLayout {
         paint.setStrokeWidth(1.1f*d);
         paint.setColor(0xafffffff);
         c.drawRoundRect(x-step/2+inset,inset,x+step/2-inset,h-inset,h,h,paint);
+        // Keyboard focus may move independently from the open page.
+        View focused=getFocusedChild();
+        if (focused!=null) {
+            paint.setStrokeWidth(2*d);
+            paint.setColor(dark?0xffa9e8ff:0xff254e91);
+            c.drawRoundRect(focused.getLeft()+3*d,3*d,focused.getRight()-3*d,h-3*d,h,h,paint);
+        }
         for(int i=0;i<4;i++){
             c.save();
             c.translate(step*(i+.5f),h/2-10*d);

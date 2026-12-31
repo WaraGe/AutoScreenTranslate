@@ -116,6 +116,16 @@ public class Probe extends Instrumentation {
         throw new AssertionError("Expected " + expected + " secure app windows, found " + count);
     }
 
+    private void checkTabSelection(String selected) {
+        for (String label : new String[]{"번역", "쇼핑", "기록", "설정"}) {
+            AccessibilityNodeInfo tab = find("=" + label);
+            if (!tab.refresh() || !tab.isFocusable() || !tab.isClickable()
+                    || !"android.widget.Button".contentEquals(tab.getClassName())
+                    || tab.isSelected() != label.equals(selected))
+                throw new AssertionError("Wrong tab semantics for " + label + " on " + selected);
+        }
+    }
+
     private void rotateMenu(boolean landscape) {
         ui.setRotation(landscape ? UiAutomation.ROTATION_FREEZE_90 : UiAutomation.ROTATION_FREEZE_0);
         android.graphics.Point screen = new android.graphics.Point();
@@ -885,6 +895,28 @@ public class Probe extends Instrumentation {
             SystemClock.sleep(400);
             find("화면 번역");
             android.util.Log.i("ShopProbe", "Cancelled tab gesture preserved current screen");
+            // A real UP over the page used to open History by horizontal position alone.
+            Rect historyTab = new Rect();
+            find("=기록").getBoundsInScreen(historyTab);
+            shell("input swipe "+a.centerX()+" "+a.centerY()+" "+historyTab.centerX()+" "
+                    +(historyTab.top - historyTab.height())+" 480");
+            SystemClock.sleep(500);
+            checkTabSelection("번역");
+            find("화면 번역");
+            report.putString("tabRelease", "TAB_RELEASE_OK");
+            AccessibilityNodeInfo firstTab = find("=번역");
+            if (!firstTab.isFocused() && !firstTab.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+                throw new AssertionError("Cannot focus home tab");
+            shell("input keyevent KEYCODE_DPAD_RIGHT");
+            SystemClock.sleep(500);
+            if (!find("=쇼핑").isFocused()) throw new AssertionError("Tab focus did not move");
+            checkTabSelection("번역");
+            shell("input keyevent KEYCODE_ENTER");
+            find("쇼핑 도구");
+            checkTabSelection("쇼핑");
+            tap("=번역",false);
+            find("화면 번역");
+            report.putString("tabKeyboard", "TAB_KEYBOARD_OK");
             shell("input swipe "+a.centerX()+" "+a.centerY()+" "+b.centerX()+" "+b.centerY()+" 680");
             find("앱 설정");
             SystemClock.sleep(450);
@@ -898,6 +930,7 @@ public class Probe extends Instrumentation {
             tap("=시스템 자동", false);
             checkScale(100);
             if (!find("=시스템 자동").isChecked()) throw new AssertionError("System theme not applied");
+            checkTabSelection("설정");
             report.putString("slider", "SLIDER_THEME_OK");
             tap("=쇼핑",false);
             find("쇼핑 도구");
@@ -922,6 +955,7 @@ public class Probe extends Instrumentation {
             report.putString("rateRotation", "RATE_ROTATION_OK");
             tap("=기록",false);
             find("저장 및 읽기");
+            checkTabSelection("기록");
             SystemClock.sleep(450);
             shell("screencap -p /sdcard/history.png");
             tap("=번역",false);
