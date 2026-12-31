@@ -72,6 +72,7 @@ grep -q SHOP_CHECKS_OK /tmp/probe
 grep -q UPDATE_ASSET_OK /tmp/probe
 grep -q CAPACITY_ROWS_OK /tmp/probe
 grep -q SPEC_ROWS_OK /tmp/probe
+grep -q SIZE_ROWS_OK /tmp/probe
 grep -q MANUAL_SUBTREE_RESET_OK /tmp/probe
 grep -q REVEALED_PASSWORD_OK /tmp/probe
 grep -q LABEL_FIT_OK /tmp/probe

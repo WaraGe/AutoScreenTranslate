@@ -795,7 +795,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             }
             String caption = gloss;
             if (caption == null && convert && price == null)
-                caption = ShoppingTools.unitOption(src);
+                caption = ShoppingTools.unitOption(block.text);
             if (caption == null && price != null)
                 caption = ShoppingTools.priceCaption(src, terms, glossary);
             if (caption != null || (price != null && !containsCjk(src))) {

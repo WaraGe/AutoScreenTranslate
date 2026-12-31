@@ -120,6 +120,26 @@ public class ShoppingToolsTest {
         for (String invalid : new String[]{"原价299","原价299元起","满200减20元","不满299元",
                 "299元 399元","99-199元起","0-199元","99-99999999元","99元-199","99至￥199","定金100元尾款300元","运费另付10元","12GB+256GB"})
             assert ShoppingTools.priceCaption(invalid,t,true)==null : invalid;
+        for (String sizes : new String[]{"2XL\n3XL", "XS\nXL", "２ＸＬ\n３ＸＬ", "S\nM\nL", "L\nXL\nXXL"}) {
+            assert ShoppingTools.splitOptions(sizes, java.util.Arrays.asList(sizes.split("\n")), t, false, false) : sizes;
+        }
+        assert ShoppingTools.specOption("2 XL");
+        assert ShoppingTools.specOption("XXL");
+        for (String other : new String[]{"M", "L", "X", "2X", "0XL", "XL起", "XML", "S/M", "2XL\n3XL", "X L"})
+            assert !ShoppingTools.specOption(other) : other;
+        assert !ShoppingTools.splitOptions("S\n65W",java.util.Arrays.asList("S","65W"),t,false,false);
+        assert !ShoppingTools.splitOptions("2XL\n3XL",java.util.Arrays.asList("2XL","3XL"),
+                ShoppingTools.parseTerms("2XL3XL=묶음"),true,true);
+        String chart = "XL 100至120斤\n2XL 120斤至140斤";
+        assert ShoppingTools.splitOptions(chart,java.util.Arrays.asList(chart.split("\n")),t,true,false);
+        assert !ShoppingTools.splitOptions(chart,java.util.Arrays.asList(chart.split("\n")),t,false,false);
+        assert "XL 50-60kg".equals(ShoppingTools.unitOption("XL 100至120斤"));
+        assert "2XL 60-70kg".equals(ShoppingTools.unitOption("２ＸＬ 120斤至140斤"));
+        assert "M 45-50kg".equals(ShoppingTools.unitOption("M90~100斤"));
+        for (String bad : new String[]{"XL\n100至120斤","XL 120-100斤","XL 0至100斤","M 1斤","XL 100-120克",
+                "XL 100-120", "XL 100至120斤起","XL 100~120斤 299元","XXL 1,2至120斤"})
+            assert ShoppingTools.unitOption(bad) == null : bad;
+
         for (String spec : new String[]{"8GB + 128GB","12G+256G","16gb＋1TB","１２ GB + ２５６ GB","512GB","1T"})
             assert ShoppingTools.specOption(spec) : spec;
         for (String other : new String[]{"8","5G网络","12GB+","8GB/256GB","0GB","12GB+128","12GB 256GB","128GB起","128GB\n256GB"})

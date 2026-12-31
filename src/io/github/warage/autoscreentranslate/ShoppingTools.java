@@ -181,8 +181,12 @@ final class ShoppingTools {
     private static final Pattern CAPACITY = Pattern.compile(
             "(?i)[1-9][0-9]{0,3}\\s*(?:GB?|TB?)(?:\\s*[+＋]\\s*[1-9][0-9]{0,3}\\s*(?:GB?|TB?))?");
 
-    static boolean specOption(String line) {
-        if (line.length() > 48 || line.indexOf('\n') >= 0 || line.indexOf('\r') >= 0) return false;
+    private static final String EXTENDED_SIZE = "(?:X{1,2}S|X{1,5}L|(?:[2-9]|10) ?XL)";
+    private static final Pattern SIZE = Pattern.compile(EXTENDED_SIZE);
+    private static final Pattern SIZE_WEIGHT = Pattern.compile(
+            "(" + EXTENDED_SIZE + "|[SML]) ?([0-9].*斤)");
+
+    private static String optionText(String line) {
         // Fold full-width unit letters for matching only. Keep the OCR text for display.
         StringBuilder value = new StringBuilder(normalize(line).trim());
         for (int i = 0; i < value.length(); i++) {
@@ -190,8 +194,14 @@ final class ShoppingTools {
             if ((c >= 'Ａ' && c <= 'Ｚ') || (c >= 'ａ' && c <= 'ｚ'))
                 value.setCharAt(i, (char) (c - 'Ａ' + 'A'));
         }
-        String option = value.toString();
-        return CAPACITY.matcher(option).matches() || ShopSettings.measureOption(option);
+        return value.toString();
+    }
+
+    static boolean specOption(String line) {
+        if (line.length() > 48 || line.indexOf('\n') >= 0 || line.indexOf('\r') >= 0) return false;
+        String option = optionText(line);
+        return CAPACITY.matcher(option).matches() || ShopSettings.measureOption(option)
+                || SIZE.matcher(option).matches();
     }
 
     // OCR can group several option buttons into one block. Never pick words
@@ -200,18 +210,23 @@ final class ShoppingTools {
                                 Map<String,String> personal, boolean convert, boolean glossary) {
         if (lines.size() < 2 || (glossary && translateTerm(block, personal) != null)) return false;
         boolean allColors = glossary, knownColorPresent = false, allRecognized = true;
+        // Single letters are ambiguous outside a group of size choices.
+        boolean allSizes = true;
         StringBuilder joined = new StringBuilder();
         for (String line : lines) {
             joined.append(line);
             allColors &= shortColor(line);
             knownColorPresent |= knownColor(line);
+            boolean singleSize = line.length() == 1 && "SMLＳＭＬ".contains(line);
+            if (allSizes && !singleSize)
+                allSizes = line.length() <= 16 && SIZE.matcher(optionText(line)).matches();
             if (!specOption(line) && (!glossary || translateTerm(line, personal) == null)
                     && (!convert || (priceCaption(line, personal, glossary) == null
                             && unitOption(line) == null))) {
                 allRecognized = false;
             }
         }
-        return (allRecognized || (allColors && knownColorPresent))
+        return (allRecognized || allSizes || (allColors && knownColorPresent))
                 && normalizeKey(block).equals(normalizeKey(joined.toString()));
     }
 
@@ -304,12 +319,23 @@ final class ShoppingTools {
         return REPEATED_UNIT.matcher(text).replaceAll("$1-$3$2");
     }
 
-    // A complete standalone quantity needs no translation model. Leave
-    // captions, mixed prose and partial OCR matches on the normal path.
+    // Complete quantities and size charts need no translation model. Leave
+    // mixed prose and partial OCR matches on the normal path.
     static String unitOption(String src) {
         if (src.length() > 96) return null;
-        Matcher m = UNIT.matcher(quantityText(src).trim());
-        return m.matches() ? convertedQuantity(m) : null;
+        String text = quantityText(src).trim();
+        Matcher m = UNIT.matcher(text);
+        if (m.matches()) return convertedQuantity(m);
+        // Preserve the seller's size when the whole row is a size + jin range.
+        // Do not derive a size from a weight or join adjacent OCR rows.
+        if (!text.endsWith("斤") || src.indexOf('\n') >= 0 || src.indexOf('\r') >= 0) return null;
+        Matcher size = SIZE_WEIGHT.matcher(optionText(text));
+        if (!size.matches()) return null;
+        m = UNIT.matcher(size.group(2));
+        if (!m.matches() || m.group(2) == null || !"斤".equals(m.group(3))
+                || parseNum(m.group(1)) >= parseNum(m.group(2))) return null;
+        String weight = convertedQuantity(m);
+        return weight == null ? null : size.group(1).replace(" ", "") + " " + weight;
     }
 
     // A second OCR pass may recover dropped characters. Never infer the
