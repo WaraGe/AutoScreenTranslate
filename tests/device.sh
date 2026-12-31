@@ -53,6 +53,7 @@ adb shell am instrument -w -e tablet "${AST_TABLET:-0}" test.ast.fixture/.Probe 
 mkdir -p previews
 for page in home shopping history settings; do adb pull "/sdcard/$page.png" previews/ || true; done
 grep -q GLOSSARY_ROTATION_OK /tmp/probe
+grep -q RATE_ROTATION_OK /tmp/probe
 grep -q HISTORY_VOICE_OK /tmp/probe
 grep -q HISTORY_REFRESH_OK /tmp/probe
 if [[ "${AST_TABLET:-0}" != 1 ]]; then

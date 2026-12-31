@@ -61,7 +61,11 @@ public class MainActivity extends Activity {
             if(old != null) offsets = old;
         }
         Object retained = getLastNonConfigurationInstance();
-        if (index == 1 && retained instanceof TermsDraft) pendingDraft = (TermsDraft) retained;
+        if (index == 1 && retained instanceof ShoppingDraft) {
+            ShoppingDraft draft = (ShoppingDraft) retained;
+            pendingDraft = draft.terms;
+            pendingRate = draft.rate;
+        }
         UpdateChecker.check(this, false);
     }
 
@@ -143,6 +147,9 @@ public class MainActivity extends Activity {
     private void openTab(int next) {
         if (currentScroll != null) offsets[index] = currentScroll.getScrollY();
         if (index == next) { currentScroll.smoothScrollTo(0,0); return; }
+        // Leaving Shopping cancels an unapplied preview.
+        rateEditor = null;
+        pendingRate = null;
         index = next;
         currentScroll = null;
         showPage();
@@ -314,7 +321,7 @@ public class MainActivity extends Activity {
             LinearLayout root = section(page);
             root.addView(title("가격과 단위"));
             root.addView(featureSwitch("가격·단위 환산 (위안→원, 斤/克→g, 英寸→cm 등)", Prefs.KEY_PRICE, true));
-            root.addView(body("1위안당 원화 환율 · 직접 입력하는 추정치"));
+            root.addView(body("1위안당 원화 환율 · 저장해야 적용됩니다. 다른 탭으로 이동하면 입력이 취소됩니다."));
             EditText rateInput = new EditText(this);
             rateInput.setContentDescription("위안 환율");
             rateInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER |
@@ -322,10 +329,15 @@ public class MainActivity extends Activity {
             rateInput.setSingleLine(true);
             rateInput.setMinHeight(dp(48));
             rateInput.setTextColor(ThemeUtil.text(this));
-            rateInput.setText(new java.math.BigDecimal(Float.toString(Prefs.cnyRate(this)))
-                    .stripTrailingZeros().toPlainString());
+            rateInput.setSaveEnabled(false);
+            TextDraft draft = currentRateDraft();
+            if (draft == null) rateInput.setText(savedRateText());
+            else draft.restore(rateInput);
+            rateEditor = rateInput;
+            pendingRate = null;
             root.addView(rateInput);
             TextView sample = body("");
+            sample.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             root.addView(sample);
             Runnable preview = () -> {
                 float r = parseRate(rateInput.getText().toString());
@@ -346,6 +358,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 Prefs.of(this).edit().putFloat(Prefs.KEY_CNY_RATE, r).apply();
+                rateInput.setText(savedRateText());
                 Toast.makeText(this, "환율을 저장했어요", Toast.LENGTH_SHORT).show();
                 rateInput.clearFocus();
                 getSystemService(android.view.inputmethod.InputMethodManager.class)
@@ -602,28 +615,54 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
+    private String savedRateText() {
+        return new java.math.BigDecimal(Float.toString(Prefs.cnyRate(this)))
+                .stripTrailingZeros().toPlainString();
+    }
+
     // Only hand plain text and selection to the next Activity in this process.
     // Never put an unsaved private glossary into the saved-state Bundle or preferences.
-    private static final class TermsDraft {
+    private static final class TextDraft {
         final String text;
         final int start, end;
-        TermsDraft(EditText input) {
+        TextDraft(EditText input) {
             text = input.getText().toString();
             start = input.getSelectionStart();
             end = input.getSelectionEnd();
         }
+        void restore(EditText input) {
+            input.setText(text);
+            if (start >= 0 && end >= 0)
+                input.setSelection(Math.min(start, input.length()), Math.min(end, input.length()));
+        }
     }
 
-    private TermsDraft pendingDraft;
+    private static final class ShoppingDraft {
+        final TextDraft terms, rate;
+        ShoppingDraft(TextDraft terms, TextDraft rate) {
+            this.terms = terms;
+            this.rate = rate;
+        }
+    }
+
+    private EditText rateEditor;
+    private TextDraft pendingRate;
+    private TextDraft currentRateDraft() {
+        return rateEditor == null ? pendingRate : new TextDraft(rateEditor);
+    }
+
+    private TextDraft pendingDraft;
     private android.app.AlertDialog termsDialog;
     private EditText termsInput;
 
     @Override public Object onRetainNonConfigurationInstance() {
-        if (termsDialog != null && termsDialog.isShowing()) return new TermsDraft(termsInput);
-        return pendingDraft;
+        if (index != 1) return null;
+        TextDraft terms = termsDialog != null && termsDialog.isShowing()
+                ? new TextDraft(termsInput) : pendingDraft;
+        return new ShoppingDraft(terms, currentRateDraft());
     }
 
-    private void editTerms(TermsDraft draft) {
+    private void editTerms(TextDraft draft) {
         if (termsDialog != null && termsDialog.isShowing()) return;
         EditText input = new EditText(this);
         input.setHint("购物车=장바구니\n官方标配=기본 구성");
@@ -637,9 +676,8 @@ public class MainActivity extends Activity {
                 android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
         input.setSaveEnabled(false);
-        input.setText(draft == null ? Prefs.of(this).getString(ShoppingTools.CUSTOM, "") : draft.text);
-        if (draft != null && draft.start >= 0 && draft.end >= 0)
-            input.setSelection(Math.min(draft.start, input.length()), Math.min(draft.end, input.length()));
+        if (draft == null) input.setText(Prefs.of(this).getString(ShoppingTools.CUSTOM, ""));
+        else draft.restore(input);
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("개인 용어집")
                 .setMessage("한 줄에 중국어=한국어 한 쌍씩 최대 100개를 입력하세요. 쇼핑 용어집을 켜면 일치하는 문구에 먼저 적용됩니다. 이 기기에만 저장됩니다.")
