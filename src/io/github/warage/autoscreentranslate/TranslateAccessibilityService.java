@@ -49,7 +49,7 @@ import java.util.function.Consumer;
 
 /**
  * Watches for scroll-stop in target shopping apps, screenshots once,
- * OCRs Chinese text and translates it on-device (ML Kit), then draws
+ * OCRs the selected language and translates it on-device (ML Kit), then draws
  * Korean labels over the original text.
  *
  * Privacy: screenshots live only in memory, are recycled right after OCR,
@@ -58,7 +58,7 @@ import java.util.function.Consumer;
  */
 public class TranslateAccessibilityService extends AccessibilityService {
     private static final int MAX_BLOCKS = 40;
-    private static final int OCR_MAX_WIDTH = 1200;
+    private ReadingMode language = ReadingMode.CHINESE;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ExecutorService bg;
     /** In-memory only; dies with the process. Never persisted. */
@@ -153,6 +153,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         readTerms();
         bg = Executors.newSingleThreadExecutor();
         Prefs.of(this).registerOnSharedPreferenceChangeListener(settings);
+        language = Prefs.source(this);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         ensureRecognizer();
         cancelModelAttempt();
@@ -183,8 +184,18 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private boolean ensureRecognizer() {
         if (recognizer == null) {
             try {
-                recognizer = TextRecognition.getClient(
-                        new ChineseTextRecognizerOptions.Builder().build());
+                switch (language) {
+                    case JAPANESE:
+                        recognizer = TextRecognition.getClient(new com.google.mlkit.vision.text.japanese
+                                .JapaneseTextRecognizerOptions.Builder().build());
+                        break;
+                    case ENGLISH:
+                        recognizer = TextRecognition.getClient(
+                                com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+                        break;
+                    default:
+                        recognizer = TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
+                }
             } catch (RuntimeException | OutOfMemoryError unavailable) {
                 return false;
             }
@@ -231,7 +242,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         TranslationDispatch.start(() -> {
             if (translator == null) {
                 translator = Translation.getClient(new TranslatorOptions.Builder()
-                        .setSourceLanguage(TranslateLanguage.CHINESE)
+                        .setSourceLanguage(language.code)
                         .setTargetLanguage(TranslateLanguage.KOREAN)
                         .build());
             }
@@ -248,6 +259,21 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private boolean connected;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener settings =
             (prefs, key) -> {
+                if (Prefs.SOURCE.equals(key)) {
+                    clearSession();
+                    cancelModelAttempt();
+                    closeRecognizer();
+                    if (translator != null) translator.close();
+                    translator = null;
+                    language = Prefs.source(this);
+                    modelReady = false;
+                    retryAfter = 0;
+                    ensureModel();
+                }
+                if (Prefs.APPS.equals(key) || Prefs.DETAIL.equals(key) || Prefs.LINES.equals(key)) {
+                    clearSession();
+                    updateFloatingButton();
+                }
                 if (ShoppingTools.CUSTOM.equals(key)) {
                     readTerms();
                     clearSession();
@@ -459,7 +485,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private boolean isTargetApp(String pkg) {
         return !pkg.isEmpty() && !getPackageName().equals(pkg)
-                && (Prefs.allApps(this) || ShopSettings.supports(pkg,
+                && (Prefs.allApps(this) || Prefs.apps(this).contains(pkg) || ShopSettings.supports(pkg,
                         Prefs.of(this).getBoolean("pdd", false),
                         Prefs.of(this).getBoolean("ali1688", false)));
     }
@@ -541,6 +567,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             return;
         }
         android.content.SharedPreferences prefs = Prefs.of(this);
+        int maxWidth = prefs.getBoolean(Prefs.DETAIL, false) ? 2048 : 1200;
         boolean crop = prefs.getBoolean("crop", false);
         int[] edges = new int[4];
         if (crop) for (int i = 0; i < 4; i++) edges[i] = prefs.getInt("edge" + i, 0);
@@ -583,7 +610,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                     }
                     CaptureBitmap.Frame frame = null;
                     try {
-                        frame = CaptureBitmap.prepare(copy, edges, OCR_MAX_WIDTH, window);
+                        frame = CaptureBitmap.prepare(copy, edges, maxWidth, window);
                         if (frame == null) {
                             handler.post(() -> finish(r));
                             return;
@@ -647,7 +674,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                             break;
                         }
                     }
-                    if (tile == null && r.manual && Prefs.glossary(this)) {
+                    if (tile == null && r.manual && language == ReadingMode.CHINESE && Prefs.glossary(this)) {
                         index = colorToCheck(blocks);
                         if (index >= 0) tile = CaptureBitmap.colorTile(input, blocks.get(index).bounds);
                     }
@@ -682,14 +709,25 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private List<Region> collectRegions(Text text, float invScale, int screenH, int top, boolean crop, boolean manual) {
         List<Region> blocks = new ArrayList<>();
-        boolean convert = Prefs.priceConvert(this);
-        boolean glossary = Prefs.glossary(this);
+        boolean convert = language == ReadingMode.CHINESE && Prefs.priceConvert(this);
+        boolean glossary = language == ReadingMode.CHINESE && Prefs.glossary(this);
         boolean excludeEdges = !crop && Prefs.excludeEdges(this);
+        boolean separate = Prefs.of(this).getBoolean(Prefs.LINES, false);
         for (Text.TextBlock block : text.getTextBlocks()) {
             if (blocks.size() >= MAX_BLOCKS) break;
             String s = block.getText().trim();
             List<Text.Line> lines = block.getLines();
-            if (lines.size() > 1 && lines.size() <= MAX_BLOCKS - blocks.size()) {
+            if (separate && lines.size() > 1) {
+                for (Text.Line line : lines) {
+                    if (blocks.size() >= MAX_BLOCKS) break;
+                    String part = line.getText().trim();
+                    Rect bounds = line.getBoundingBox();
+                    if (inArea(bounds, excludeEdges, invScale, screenH, top)
+                            && eligible(part, convert, glossary)) blocks.add(new Region(part, bounds));
+                }
+                continue;
+            }
+            if (language == ReadingMode.CHINESE && lines.size() > 1 && lines.size() <= MAX_BLOCKS - blocks.size()) {
                 List<String> parts = new ArrayList<>(lines.size());
                 for (Text.Line line : lines) {
                     Rect bounds = line.getBoundingBox();
@@ -726,9 +764,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 }
             }
             if (s.isEmpty() || !inArea(block.getBoundingBox(), excludeEdges, invScale, screenH, top)) continue;
-            if (containsCjk(s) || (convert && ShoppingTools.looksLikePrice(s)) || ShopSettings.spec(s)
-                    || ShoppingTools.specOption(s)
-                    || (glossary && terms.containsKey(ShoppingTools.normalizeKey(s))))
+            if (eligible(s, convert, glossary))
                 blocks.add(new Region(s, block.getBoundingBox()));
         }
         return blocks;
@@ -783,8 +819,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         // Translation has a separate deadline and does not own OCR buffers.
         handler.removeCallbacksAndMessages(request);
         if (blocks.isEmpty()) { finish(request); return; }
-        boolean convert = Prefs.priceConvert(this);
-        boolean glossary = Prefs.glossary(this);
+        boolean convert = language == ReadingMode.CHINESE && Prefs.priceConvert(this);
+        boolean glossary = language == ReadingMode.CHINESE && Prefs.glossary(this);
         java.util.Map<String, String> history = new java.util.LinkedHashMap<>();
         List<OverlayLabelsView.Label> labels = new ArrayList<>();
         // Share one native ML Kit task per unique string in this frame.
@@ -793,7 +829,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         java.util.Set<String> partial = new java.util.HashSet<>();
         TranslationDispatch batch = new TranslationDispatch();
         for (Region block : blocks) {
-            String src = block.text.replace("\n", " ");
+            String src = language.paragraph(block.text);
             Rect r = new Rect(block.bounds);
             r.left = Math.round(r.left * invScale);
             r.top = Math.round(r.top * invScale);
@@ -803,7 +839,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             String price = convert
                     ? ShoppingTools.priceLabel(src, Prefs.cnyRate(this)) : null;
             String gloss = glossary ? ShoppingTools.translateTerm(src, terms) : null;
-            if (!containsCjk(src) && price == null && gloss == null) {
+            if (!language.accepts(src) && price == null && gloss == null) {
                 history.put(src, src);
                 continue;
             }
@@ -812,7 +848,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 caption = ShoppingTools.unitOption(block.text);
             if (caption == null && price != null)
                 caption = ShoppingTools.priceCaption(src, terms, glossary);
-            if (caption != null || (price != null && !containsCjk(src))) {
+            if (caption != null || (price != null && !language.accepts(src))) {
                 String label = caption == null || caption.isEmpty() ? price
                         : price == null ? caption : caption + " " + price;
                 labels.add(new OverlayLabelsView.Label(r, label));
@@ -886,12 +922,12 @@ public class TranslateAccessibilityService extends AccessibilityService {
         finish(request);
     }
 
-    private static boolean containsCjk(String s) {
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF) return true;
-        }
-        return false;
+    private boolean eligible(String s, boolean convert, boolean glossary) {
+        if (language.accepts(s)) return true;
+        return language == ReadingMode.CHINESE && !s.isEmpty()
+                && ((convert && ShoppingTools.looksLikePrice(s)) || ShopSettings.spec(s)
+                    || ShoppingTools.specOption(s)
+                    || (glossary && terms.containsKey(ShoppingTools.normalizeKey(s))));
     }
 
     // ---- overlay windows -------------------------------------------------
