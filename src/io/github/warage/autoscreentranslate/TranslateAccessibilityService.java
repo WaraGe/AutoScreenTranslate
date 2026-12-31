@@ -390,18 +390,21 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (screenPaused) return;
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && floatingButton == null)
             syncOverlayPermission();
+        boolean selected = type == AccessibilityEvent.TYPE_VIEW_SELECTED;
+        boolean contentEvent = type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
         if (currentPackage.contentEquals(pkg)) {
             if (event.isPassword()) { clearSession(); return; }
-            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                    || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) checkPasswordSoon();
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || contentEvent || selected)
+                checkPasswordSoon();
         }
-        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+        if (contentEvent || selected) {
             if (!currentPackage.contentEquals(pkg) || event.getWindowId() != activeWindow) return;
             int changes = event.getContentChangeTypes();
-            // A replaced card may report only SUBTREE. An image or canvas
-            // can change its visible price/option with only a description
-            // event. Use the flags alone, never the description itself.
-            boolean contentChanged = (changes & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
+            // A keyboard or custom picker can change the rendered option
+            // without a click or text edit. Never read the event's text,
+            // description or selected value. OCR the same active pane.
+            boolean contentChanged = selected || (changes & (AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT
+                    | AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION
                     | AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
                     | AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION)) != 0;
             if (!Prefs.enabled(this)) {
