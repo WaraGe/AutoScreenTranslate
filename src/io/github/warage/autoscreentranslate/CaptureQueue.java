@@ -3,31 +3,40 @@ package io.github.warage.autoscreentranslate;
 
 /** Main thread except isLatest(). Keep at most one capture in flight and one ready replacement. */
 final class CaptureQueue {
+    // Store only identity and display bounds, never the accessibility node.
+    static final class Window {
+        final int id, left, top, right, bottom;
+
+        Window(int id, int left, int top, int right, int bottom) {
+            this.id = id;
+            this.left = left;
+            this.top = top;
+            this.right = right;
+            this.bottom = bottom;
+        }
+    }
+
     static final class Request {
         final String pkg;
         final boolean manual;
+        final Window manualTarget;
         private boolean retried;
-        private int windowId = -1;
+        private Window window;
 
-        private int left, top, right, bottom;
-
-        // A split-screen divider can move without changing the window ID.
-        // Pin both before capture and reject stale frames, including retries.
+        // A manual request belongs to the pane at the time of the gesture.
+        // Automatic requests bind after scrolling settles, before capture.
         boolean acceptWindow(int id, int l, int t, int r, int b) {
             if (id < 0 || l >= r || t >= b) return false;
-            if (windowId < 0) {
-                windowId = id;
-                left = l;
-                top = t;
-                right = r;
-                bottom = b;
-            }
-            return windowId == id && left == l && top == t && right == r && bottom == b;
+            if (window == null) window = new Window(id, l, t, r, b);
+            return window.id == id && window.left == l && window.top == t
+                    && window.right == r && window.bottom == b;
         }
 
-        Request(String pkg, boolean manual) {
+        Request(String pkg, Window manualTarget) {
             this.pkg = pkg;
-            this.manual = manual;
+            this.manualTarget = manualTarget;
+            this.manual = manualTarget != null;
+            this.window = manualTarget;
         }
     }
 
@@ -42,9 +51,9 @@ final class CaptureQueue {
 
     void invalidate() { latest = ready = null; }
 
-    Request schedule(String pkg, boolean manual) {
+    Request schedule(String pkg, Window manualTarget) {
         ready = null;
-        return latest = new Request(pkg, manual);
+        return latest = new Request(pkg, manualTarget);
     }
 
     boolean current(Request r, String pkg, boolean enabled) {

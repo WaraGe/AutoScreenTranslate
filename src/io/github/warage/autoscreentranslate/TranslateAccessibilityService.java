@@ -221,7 +221,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             waitingForModel = null;
             boolean current = queue.current(pending, currentPackage, Prefs.enabled(this));
             if (ModelRefresh.shouldRefresh(modelReady, showingOriginal, picker != null, current)) {
-                request(pending.manual, 400);
+                request(pending.manualTarget, 400);
             } else if (modelReady && current && !pending.manual) {
                 pendingAutoRefresh = true;
             }
@@ -289,11 +289,16 @@ public class TranslateAccessibilityService extends AccessibilityService {
         hideLabels();
     }
 
-    private void request(boolean manual, int delay) {
+    private void requestAuto(int delay) {
+        request(null, delay);
+    }
+
+    private void request(CaptureQueue.Window manualTarget, int delay) {
+        boolean manual = manualTarget != null;
         cancelScreen();
         if (!connected || screenPaused || (!manual && !Prefs.enabled(this)) || !isTargetApp(currentPackage)) return;
         if (manual) retryAfter = 0;
-        CaptureQueue.Request r = queue.schedule(currentPackage, manual);
+        CaptureQueue.Request r = queue.schedule(currentPackage, manualTarget);
         scheduled = () -> begin(r);
         handler.postDelayed(scheduled, delay);
     }
@@ -302,12 +307,12 @@ public class TranslateAccessibilityService extends AccessibilityService {
     // here and go through the normal target and password checks on resume.
     private void autoRefresh(int delay) {
         if (showingOriginal || picker != null) pendingAutoRefresh = true;
-        else request(false, delay);
+        else requestAuto(delay);
     }
 
     private boolean resumeAutoRefresh() {
         if (!pendingAutoRefresh || showingOriginal || picker != null) return false;
-        request(false, Prefs.scrollDelay(this));
+        requestAuto(Prefs.scrollDelay(this));
         return true;
     }
 
@@ -315,22 +320,26 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     // Reconcile the active root when the floating control is used: a window
     // event may have arrived before Android updated the foreground root.
-    private boolean syncForegroundRoot() {
+    private CaptureQueue.Window syncForegroundRoot() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return false;
+        if (root == null) return null;
         try {
             CharSequence name = root.getPackageName();
-            if (name == null) return false;
+            if (name == null) return null;
             String target = name.toString();
-            if (!isTargetApp(target)) return false;
+            if (!isTargetApp(target)) return null;
+            Rect bounds = new Rect();
+            root.getBoundsInScreen(bounds);
+            int id = root.getWindowId();
+            if (id < 0 || bounds.isEmpty()) return null;
             if (!target.equals(currentPackage)) {
                 optionA = optionB = "";
                 cache.evictAll();
             }
             currentPackage = target;
-            activeWindow = root.getWindowId();
+            activeWindow = id;
             focusRevision++;
-            return true;
+            return new CaptureQueue.Window(id, bounds.left, bounds.top, bounds.right, bounds.bottom);
         } finally { root.recycle(); }
     }
 
@@ -347,7 +356,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             optionA = optionB = "";
             cache.evictAll();
             currentPackage = target;
-            request(false, Prefs.scrollDelay(this));
+            requestAuto(Prefs.scrollDelay(this));
         } finally { root.recycle(); }
     }
 
@@ -439,9 +448,9 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
         currentPackage = pkg.toString();
         if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-            request(false, Prefs.scrollDelay(this));
+            requestAuto(Prefs.scrollDelay(this));
         } else if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            request(false, Prefs.scrollDelay(this) + 300);
+            requestAuto(Prefs.scrollDelay(this) + 300);
         }
     }
 
@@ -1085,7 +1094,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (resized) {
             // Even if the target keeps its window, the previous OCR coordinates
             // are invalid. request cancels old work and respects manual-only mode.
-            request(false, Prefs.scrollDelay(this));
+            requestAuto(Prefs.scrollDelay(this));
         }
         if (dock != null) {
             sizeDockControls();
@@ -1184,7 +1193,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             Prefs.of(this).edit().putBoolean(Prefs.KEY_ENABLED, now).apply();
             if (now) {
                 syncForegroundRoot();
-                request(false, 400);
+                requestAuto(400);
             }
             updateFloatingButton();
             Toast.makeText(this, now ? "자동 번역 켜짐" : "자동 번역 꺼짐",
@@ -1200,11 +1209,13 @@ public class TranslateAccessibilityService extends AccessibilityService {
         lp.x = Prefs.of(this).getInt(Prefs.KEY_BTN_X, 24);
         lp.y = Prefs.of(this).getInt(Prefs.KEY_BTN_Y, 160);
         floatingButton.setOnLongClickListener(v -> {
-            if (!syncForegroundRoot()) {
+            CaptureQueue.Window target = syncForegroundRoot();
+            if (target == null) {
+                clearSession();
                 Toast.makeText(this, "번역 대상 앱에서 사용하세요", Toast.LENGTH_SHORT).show();
                 return true;
             }
-            request(true, 400);
+            request(target, 400);
             return true;
         });
         final TextView button = floatingButton;

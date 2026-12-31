@@ -391,7 +391,12 @@ public class Probe extends Instrumentation {
         java.lang.reflect.Constructor<?> ctor = type.getDeclaredConstructor();
         ctor.setAccessible(true);
         Object queue = ctor.newInstance();
-        java.lang.reflect.Method schedule = type.getDeclaredMethod("schedule", String.class, boolean.class);
+        Class<?> window = loader.loadClass("io.github.warage.autoscreentranslate.CaptureQueue$Window");
+        java.lang.reflect.Constructor<?> bounds = window.getDeclaredConstructor(
+                int.class, int.class, int.class, int.class, int.class);
+        bounds.setAccessible(true);
+        Object target = bounds.newInstance(12, 10, 20, 300, 400);
+        java.lang.reflect.Method schedule = type.getDeclaredMethod("schedule", String.class, window);
         Class<?> request = schedule.getReturnType();
         java.lang.reflect.Method start = type.getDeclaredMethod("start", request);
         java.lang.reflect.Method expire = type.getDeclaredMethod("expire", request);
@@ -399,13 +404,20 @@ public class Probe extends Instrumentation {
         java.lang.reflect.Method latest = type.getDeclaredMethod("isLatest", request);
         for (java.lang.reflect.Method m : new java.lang.reflect.Method[]{schedule,start,expire,finish,latest})
             m.setAccessible(true);
-        Object lost = schedule.invoke(queue, "fixture", false);
+        Object lost = schedule.invoke(queue, "fixture", null);
         if (start.invoke(queue, lost) != lost) throw new AssertionError("Capture did not start");
-        Object next = schedule.invoke(queue, "fixture", true);
+        Object next = schedule.invoke(queue, "fixture", target);
         if (start.invoke(queue, next) != null || (Boolean) latest.invoke(queue, lost)
                 || expire.invoke(queue, lost) != next || start.invoke(queue, next) != next
                 || finish.invoke(queue, lost) != null || !(Boolean) latest.invoke(queue, next))
             throw new AssertionError("Stalled OCR blocked its replacement");
+        java.lang.reflect.Method accept = request.getDeclaredMethod("acceptWindow",
+                int.class, int.class, int.class, int.class, int.class);
+        accept.setAccessible(true);
+        if ((Boolean) accept.invoke(next, 13, 10, 20, 300, 400)
+                || (Boolean) accept.invoke(next, 12, 10, 20, 250, 400)
+                || !(Boolean) accept.invoke(next, 12, 10, 20, 300, 400))
+            throw new AssertionError("Manual OCR followed a different pane while waiting");
         expire.invoke(queue, next);
         if ((Boolean) latest.invoke(queue, next)) throw new AssertionError("Late frame accepted");
     }
@@ -677,6 +689,7 @@ public class Probe extends Instrumentation {
             report.putString("colorDeadline", "COLOR_DEADLINE_OK");
             verifyCaptureDeadline(targetContext.getClassLoader());
             report.putString("captureDeadline", "CAPTURE_DEADLINE_OK");
+            report.putString("manualWindow", "MANUAL_WINDOW_OK");
             verifyHistoryRefresh(targetContext.getClassLoader());
             report.putString("refreshHistory", "HISTORY_REFRESH_OK");
             verifyHistoryVoice(targetContext.getClassLoader());
