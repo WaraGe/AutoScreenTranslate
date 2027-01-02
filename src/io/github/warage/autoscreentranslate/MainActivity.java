@@ -437,6 +437,11 @@ public class MainActivity extends Activity {
                         : "기록 저장이 꺼져 있어요. 위에서 켜면 번역한 문장이 이 기기에만 저장됩니다 (최대 100개)."));
             } else {
                 java.util.List<HistoryStore.Entry> entries = HistoryStore.load(this);
+                boolean readable = entries != null;
+                if (!readable) {
+                    root.addView(body("저장 형식을 확인할 수 없어 기록을 불러오지 못했습니다. 기존 데이터를 보호하기 위해 새 기록 저장을 보류합니다."));
+                    entries = new java.util.ArrayList<>();
+                }
                 root.addView(button(favoritesOnly ? "전체 기록 보기" : "즐겨찾기만 보기", () -> {
                     favoritesOnly = !favoritesOnly;
                     buildUi();
@@ -444,7 +449,7 @@ public class MainActivity extends Activity {
                 if (favoritesOnly) entries.removeIf(e -> !e.fav);
                 privatePage = !entries.isEmpty();
                 if (privatePage) root.addView(body("기록이 표시되는 동안 화면 캡처와 공유가 제한됩니다."));
-                if (entries.isEmpty()) root.addView(body(favoritesOnly ? "즐겨찾기가 없어요." : "아직 기록이 없어요."));
+                if (readable && entries.isEmpty()) root.addView(body(favoritesOnly ? "즐겨찾기가 없어요." : "아직 기록이 없어요."));
                 int rowNumber = 0;
                 for (HistoryStore.Entry e : entries) {
                     rowNumber++;
@@ -454,21 +459,21 @@ public class MainActivity extends Activity {
                     star.setText(e.fav ? "★" : "☆");
                     star.setContentDescription(rowNumber + "번째 번역 즐겨찾기 " + (e.fav ? "해제" : "추가"));
                     star.setOnClickListener(v -> {
-                        HistoryStore.toggleFav(this, e.src, e.target); buildUi();
+                        HistoryStore.toggleFav(this, e); buildUi();
                     });
                     row.addView(star);
-                    TextView tv = body(e.ko + "\n" + e.src + (e.target == ReadingMode.KOREAN ? "" : "  ·  " + e.target.title));
+                    TextView tv = body(e.displayText());
                     tv.setLayoutParams(new LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                    tv.setOnClickListener(v -> copyText(e.ko));
+                    tv.setOnClickListener(v -> copyText(e.translated));
                     tv.setMinHeight(dp(48));
                     tv.setOnLongClickListener(v -> {
                         showPrivateDialog(new android.app.AlertDialog.Builder(this)
                             .setTitle("이 기록을 삭제할까요?")
-                            .setMessage(e.ko + "\n" + e.src)
+                            .setMessage(e.displayText())
                             .setNegativeButton("취소", null)
                             .setPositiveButton("삭제", (d, which) -> {
-                                HistoryStore.remove(this, e.src, e.target);
+                                HistoryStore.remove(this, e);
                                 buildUi();
                             }).create());
                         return true;
@@ -480,13 +485,13 @@ public class MainActivity extends Activity {
                         speak.setContentDescription(rowNumber + "번째 번역 듣기");
                         speak.setOnClickListener(v -> {
                             if (index == 2 && v.isAttachedToWindow() && hasWindowFocus())
-                                speech.request(e.ko, e.target);
+                                speech.request(e.translated, e.target);
                         });
                         row.addView(speak);
                     }
                     root.addView(row);
                 }
-                root.addView(body("같은 원문을 같은 언어로 다시 번역하면 최신 결과로 바뀌고 즐겨찾기는 유지됩니다. 문장을 누르면 복사하고 길게 누르면 삭제할 수 있어요."));
+                root.addView(body("같은 원문도 번역 방향별로 따로 저장됩니다. 원문 언어가 없는 이전 기록은 별도로 유지됩니다. 문장을 누르면 복사하고 길게 누르면 삭제할 수 있어요."));
             }
             if (recording || retained) {
                 root.addView(button("기록 전체 삭제", () -> {

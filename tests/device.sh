@@ -58,6 +58,7 @@ grep -q TAB_RELEASE_OK /tmp/probe
 grep -q TAB_KEYBOARD_OK /tmp/probe
 grep -q HISTORY_VOICE_OK /tmp/probe
 grep -q HISTORY_REFRESH_OK /tmp/probe
+grep -q HISTORY_PAIR_OK /tmp/probe
 grep -q KEEP_FAVORITES_OK /tmp/probe
 if [[ "${AST_TABLET:-0}" != 1 ]]; then
     grep -q HISTORY_SPEECH_TOGGLE_OK /tmp/probe
