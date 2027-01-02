@@ -1015,7 +1015,7 @@ public class Probe extends Instrumentation {
             report.putString("pair", "PAIR_SWITCH_OK");
             if(!find("모든 앱에서 동작").isChecked())tap("모든 앱에서 동작",false);
             if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
-            shell("am start -W -n test.ast.fixture/.Single --ez korean true");
+            shell("am start -W -n test.ast.fixture/.Korean");
             find("=장바구니");
             find("한→EN ON");
             find("원문");

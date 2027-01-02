@@ -12,6 +12,7 @@ cat > AndroidManifest.xml <<'EOF'
   <queries><package android:name="io.github.warage.autoscreentranslate"/></queries>
   <instrumentation android:name=".Probe" android:targetPackage="test.ast.fixture" />
   <application android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <activity android:name=".Korean" android:taskAffinity="test.ast.korean" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
     <activity android:name=".Single" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
     <activity android:name=".Changing" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
     <activity android:name=".Dynamic" android:windowSoftInputMode="stateAlwaysHidden" android:exported="true"/>
@@ -114,7 +115,7 @@ public final class Changing extends android.app.Activity {
 EOF
 cat > Single.java <<'EOF'
 package test.ast.fixture;
-public final class Single extends android.app.Activity {
+public class Single extends android.app.Activity {
     protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
         android.widget.TextView t = new android.widget.TextView(this);
@@ -122,10 +123,14 @@ public final class Single extends android.app.Activity {
         t.setTextSize(60);
         t.setTextColor(0xff111111);
         t.setBackgroundColor(0xffffffff);
-        t.setText(getIntent().getBooleanExtra("korean", false) ? "장바구니" : "红");
+        t.setText(this instanceof Korean ? "장바구니" : "红");
         setContentView(t);
     }
 }
+EOF
+cat > Korean.java <<'EOF'
+package test.ast.fixture;
+public final class Korean extends Single {}
 EOF
 cat > Dynamic.java <<'EOF'
 package test.ast.fixture;
@@ -135,8 +140,8 @@ cat > Sensitive.java <<'EOF'
 package test.ast.fixture;
 public final class Sensitive extends Shop {}
 EOF
-javac --release 8 -cp "$jar" Shop.java Sensitive.java Dynamic.java Single.java Changing.java Probe.java
-"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Sensitive.class Dynamic.class Single.class Changing.class Probe*.class
+javac --release 8 -cp "$jar" Shop.java Sensitive.java Dynamic.java Single.java Korean.java Changing.java Probe.java
+"$tools/d8" --min-api 30 --lib "$jar" Shop*.class Sensitive.class Dynamic.class Single.class Korean.class Changing.class Probe*.class
 "$tools/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o shop.apk
 zip -q shop.apk classes.dex
 keytool -genkeypair -keystore fixture.p12 -storepass android -keypass android -alias fixture -keyalg RSA -validity 1 -dname CN=Test
