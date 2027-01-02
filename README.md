@@ -12,7 +12,26 @@ Android 11+ · v0.3.0
 
 [![APK 다운로드](https://img.shields.io/badge/APK_%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C-0.3.0-1766CA?style=for-the-badge&logo=android&logoColor=white)](https://github.com/WaraGe/AutoScreenTranslate/releases/download/v0.3.0/AutoScreenTranslate-0.3.0.apk)　[![최신 릴리스](https://img.shields.io/github/v/release/WaraGe/AutoScreenTranslate?style=for-the-badge&label=Latest&color=087B76)](https://github.com/WaraGe/AutoScreenTranslate/releases/latest)
 
-[설치](#설치) · [주요 기능](#features) · [문제 해결](#help) · [변경 이력](https://github.com/WaraGe/AutoScreenTranslate/releases)
+[화면](#앱-화면) · [설치](#설치) · [주요 기능](#features) · [문제 해결](#help) · [변경 이력](https://github.com/WaraGe/AutoScreenTranslate/releases)
+
+</div>
+
+## 앱 화면
+
+<div align="center">
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/screenshots/ast-01-translate.png" width="200" alt="화면 번역 탭"><br><sub>화면 번역</sub></td>
+    <td align="center"><img src="docs/screenshots/ast-02-shopping.png" width="200" alt="쇼핑 도구 탭"><br><sub>쇼핑 도구</sub></td>
+    <td align="center"><img src="docs/screenshots/ast-03-history.png" width="200" alt="번역 기록 탭"><br><sub>번역 기록</sub></td>
+    <td align="center"><img src="docs/screenshots/ast-04-settings.png" width="200" alt="앱 설정 탭"><br><sub>앱 설정</sub></td>
+  </tr>
+</table>
+
+<img src="docs/screenshots/ast-tour.gif" width="220" alt="탭 이동 시연 GIF">
+
+<sub>실제 Android 에뮬레이터에서 v0.3.0 APK를 실행해 캡처한 화면과 탭 이동 GIF입니다.</sub>
 
 </div>
 
