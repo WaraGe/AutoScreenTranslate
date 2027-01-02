@@ -6,11 +6,11 @@
 
 # AutoScreenTranslate
 
-**선택한 앱에서 스크롤을 멈추면 중국어·일본어·영어를 기기 안에서 인식·번역해 원문 위에 한국어 번역을 표시합니다.** 다시 스크롤하면 번역이 사라집니다.
+**선택한 앱에서 스크롤을 멈추면 한국어·영어·일본어·중국어를 기기 안에서 인식해 선택한 언어로 번역합니다.** 다시 스크롤하면 번역이 사라집니다.
 
-Android 11+ · v0.3.0
+Android 11+ · v0.3.1
 
-[![APK 다운로드](https://img.shields.io/badge/APK_%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C-0.3.0-1766CA?style=for-the-badge&logo=android&logoColor=white)](https://github.com/WaraGe/AutoScreenTranslate/releases/download/v0.3.0/AutoScreenTranslate-0.3.0.apk)　[![최신 릴리스](https://img.shields.io/github/v/release/WaraGe/AutoScreenTranslate?style=for-the-badge&label=Latest&color=087B76)](https://github.com/WaraGe/AutoScreenTranslate/releases/latest)
+[![APK 다운로드](https://img.shields.io/badge/APK_%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C-0.3.1-1766CA?style=for-the-badge&logo=android&logoColor=white)](https://github.com/WaraGe/AutoScreenTranslate/releases/download/v0.3.1/AutoScreenTranslate-0.3.1.apk)　[![최신 릴리스](https://img.shields.io/github/v/release/WaraGe/AutoScreenTranslate?style=for-the-badge&label=Latest&color=087B76)](https://github.com/WaraGe/AutoScreenTranslate/releases/latest)
 
 [화면](#앱-화면) · [설치](#설치) · [주요 기능](#features) · [문제 해결](#help) · [변경 이력](https://github.com/WaraGe/AutoScreenTranslate/releases)
 
@@ -61,7 +61,7 @@ Android 11+ · v0.3.0
 | 기능 | 설명 |
 | --- | --- |
 | **스크롤 멈춤 자동 번역** | 약 0.6초 멈추면 자동으로 번역하고, 다시 스크롤하면 즉시 숨깁니다. |
-| **온디바이스 OCR·번역** | 중국어·일본어·영어를 ML Kit로 인식해 한국어로 번역합니다. 모델을 한 번 받으면 오프라인에서도 동작합니다. |
+| **온디바이스 OCR·번역** | ML Kit로 네 언어 사이의 12가지 번역 방향을 지원합니다. 모델을 한 번 받으면 오프라인에서도 동작합니다. |
 | **원위치 번역 라벨** | 번역을 원문 위치 위에 겹쳐 표시하며 터치를 가리지 않습니다. **원문 / 번역** 전환으로 라벨을 숨기거나 되돌릴 수 있습니다. |
 | **대상 앱 선택** | 기본은 타오바오·티몰이며, 핀둬둬·1688이나 추가 앱(리더·게임 등), 모든 앱에서 동작하도록 설정할 수 있습니다. |
 | **플로팅 버튼** | 짧게 누르면 자동 번역 켜기/끄기, 길게 누르면 현재 화면을 한 번 번역합니다. |
@@ -84,7 +84,7 @@ Android 11+ · v0.3.0
 | 항목 | 내용 |
 | --- | --- |
 | 기기 | Android 11 이상 (접근성 화면 캡처 API 사용) |
-| 원문 언어 | 중국어, 일본어, 영어 → 한국어 (동시에 한 언어 사용) |
+| 원문 언어 | 한국어, 중국어, 일본어, 영어 중 두 언어 선택 |
 | 네트워크 | 번역 모델 최초 다운로드와 업데이트 확인에만 사용 (이후 오프라인 가능) |
 | 화면 | 세로 화면 기준. 세로쓰기 전용 인식은 지원하지 않음 |
 
@@ -94,13 +94,21 @@ Android 11+ · v0.3.0
 
 1. [Releases](https://github.com/WaraGe/AutoScreenTranslate/releases/latest)에서 최신 APK를 받아 설치합니다.
 2. 앱을 열고 안내에 따라 권한 두 가지를 허용합니다. **접근성 서비스**(스크롤 감지·화면 캡처)와 **다른 앱 위에 표시**(번역 라벨·플로팅 버튼)입니다.
-3. **화면 번역** 탭에서 원문 언어(중국어·일본어·영어 중 하나)를 고르고 **번역 모델 다운로드**를 누릅니다. 언어별 최초 1회이며 Wi-Fi 연결을 권장합니다.
+3. **화면 번역** 탭에서 **원문 언어 → 번역 언어**를 고르고 **번역 모델 다운로드**를 누릅니다. 언어별 최초 1회이며 Wi-Fi 연결을 권장합니다.
 4. 타오바오 등 대상 앱을 열고 스크롤하다가 멈추면 번역이 표시됩니다. 다른 앱도 쓰려면 설정의 **추가 앱 선택**에서 고르세요.
 5. 화면 변화가 감지되지 않으면 플로팅 버튼을 길게 눌러 한 번 번역합니다.
 
+### 언어 전환과 오프라인 팩
+
+- **⇄** 버튼으로 두 언어를 맞바꿉니다. 반대쪽과 같은 언어를 선택해도 방향이 바뀝니다.
+- **오프라인 언어팩 관리**에서 언어별 설치 상태를 확인하고 필요한 팩을 미리 받습니다. 영어는 기본 제공됩니다. 사용 중인 언어팩은 다른 언어로 바꾼 뒤 삭제할 수 있습니다.
+- Wi-Fi 자동 받기는 접근성 서비스가 켜져 있을 때 동작합니다. 직접 다운로드하면 모바일 데이터를 사용할 수 있습니다. 출국 전 양쪽 모두 준비 완료인지 확인하세요.
+- 쇼핑 용어집을 켜면 장바구니 등 자주 쓰는 표제어 15개를 모델 없이도 인식해 번역합니다. 중국어 → 한국어에서는 기존 상세 용어집과 개인 용어집·원화 환산을 사용합니다.
+- 같은 원문의 번역과 즐겨찾기는 번역 언어별로 구분합니다. 듣기에는 해당 언어의 기기 내 오프라인 음성이 필요합니다.
+
 ### 만화·게임 번역 팁
 
-1. **화면 번역 → 원문 언어**에서 일본어나 영어를 선택하고 **번역 모델 다운로드**를 누릅니다. 기존 설정은 중국어로 유지됩니다.
+1. **화면 번역 → 원문 언어**에서 일본어나 영어를 선택하고 **번역 모델 다운로드**를 누릅니다. 기존 원문 설정은 유지되며 기본 번역 언어는 한국어입니다.
 2. **모든 앱에서 동작**은 끈 상태로 **추가 앱 선택**에서 원하는 리더나 게임에 체크하고 저장하세요. 기본 쇼핑 앱은 계속 포함됩니다.
 3. 작은 글씨가 뭉개지면 **작은 글씨 정밀 인식**을 켭니다. 인식 너비 상한이 1,200px에서 2,048px로 늘어나며 처리 시간과 메모리 사용량도 늘 수 있습니다.
 4. 서로 다른 메뉴 항목이 합쳐지면 **한 줄씩 따로 번역**을 켜세요.
@@ -162,8 +170,8 @@ OPPO 등 백그라운드 제한이 강한 기기는 배터리 설정에서 이 �
 
 [GitHub Releases](https://github.com/WaraGe/AutoScreenTranslate/releases) — 버전별 변경 사항과 이전 APK · [docs/CHANGELOG.md](docs/CHANGELOG.md)
 
-- 패키지: `io.github.warage.autoscreentranslate` · 버전 0.3.0 (versionCode 65)
-- APK: [AutoScreenTranslate-0.3.0.apk](https://github.com/WaraGe/AutoScreenTranslate/releases/download/v0.3.0/AutoScreenTranslate-0.3.0.apk) · [SHA-256](https://github.com/WaraGe/AutoScreenTranslate/releases/download/v0.3.0/AutoScreenTranslate-0.3.0.apk.sha256)
+- 패키지: `io.github.warage.autoscreentranslate` · 버전 0.3.1 (versionCode 66)
+- APK: [AutoScreenTranslate-0.3.1.apk](https://github.com/WaraGe/AutoScreenTranslate/releases/download/v0.3.1/AutoScreenTranslate-0.3.1.apk) · [SHA-256](https://github.com/WaraGe/AutoScreenTranslate/releases/download/v0.3.1/AutoScreenTranslate-0.3.1.apk.sha256)
 - 라이선스: [GPL-3.0-only](LICENSE) · ML Kit 등 서드파티 라이브러리는 각자의 라이선스를 따릅니다.
 
 <details>
@@ -174,7 +182,7 @@ Gradle 없이 Android SDK 도구만으로 빌드합니다 (JDK 17 + SDK 35).
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
 AST_TEST_ONLY=1 bash build.sh
-# -> AutoScreenTranslate-0.3.0-test.apk (+ .sha256)
+# -> AutoScreenTranslate-0.3.1-test.apk (+ .sha256)
 ```
 
 `tools/fetch_deps.py`가 ML Kit 라이브러리를 Google Maven에서 받아오고, `tools/merge_manifest.py`가 매니페스트를 병합합니다. GitHub Actions(`build.yml`)가 push/PR마다 빌드를 검증하며, 정식 APK는 [고정 키 배포 절차](docs/signing.md)에 따라 서명합니다.

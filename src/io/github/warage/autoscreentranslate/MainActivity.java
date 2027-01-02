@@ -30,11 +30,8 @@ import android.widget.Toast;
 
 import com.google.mlkit.common.model.DownloadConditions;
 import com.google.mlkit.common.model.RemoteModelManager;
-import com.google.mlkit.nl.translate.TranslateLanguage;
 import com.google.mlkit.nl.translate.TranslateRemoteModel;
-import com.google.mlkit.nl.translate.Translation;
 import com.google.mlkit.nl.translate.Translator;
-import com.google.mlkit.nl.translate.TranslatorOptions;
 
 public class MainActivity extends Activity {
     private static final String[] ICON_ALIASES = {
@@ -220,6 +217,7 @@ public class MainActivity extends Activity {
     }
 
     private void showPage() {
+        cancelStatusCheck();
         boolean privatePage = false;
         speech.stop();
         int y = currentScroll == null ? offsets[index] : currentScroll.getScrollY();
@@ -244,12 +242,30 @@ public class MainActivity extends Activity {
                     new int[]{0xff344e80,0xff1d305d});
             panel.setCornerRadius(dp(28));
             root.setBackground(panel);
-            Button direction = button("원문 언어  ·  " + Prefs.source(this).title + " → 한국어  ▾", this::chooseSource);
-            direction.setBackground(new android.graphics.drawable.RippleDrawable(
+            LinearLayout languages = new LinearLayout(this);
+            languages.setOrientation(LinearLayout.HORIZONTAL);
+            languages.setGravity(Gravity.CENTER_VERTICAL);
+            Button from = button("원문 언어\n" + Prefs.source(this).title + " ▾", () -> chooseLanguage(true));
+            Button to = button("번역 언어\n" + Prefs.target(this).title + " ▾", () -> chooseLanguage(false));
+            Button swap = button("⇄", () -> changePair(Prefs.target(this), Prefs.source(this)));
+            swap.setContentDescription("언어 맞바꾸기");
+            swap.setTextSize(24);
+            swap.setPadding(0,0,0,0);
+            for (Button item : new Button[]{from, swap, to}) {
+                item.setMinWidth(0);
+                if (item != swap) item.setPadding(dp(4), dp(8), dp(4), dp(8));
+                LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(
+                        item == swap ? dp(48) : 0, -2, item == swap ? 0f : 1f);
+                if (item == swap) slot.setMargins(dp(6),0,dp(6),0);
+                languages.addView(item, slot);
+            }
+            root.addView(languages);
+            Button packs = button("오프라인 언어팩 관리", this::showPacks);
+            packs.setBackground(new android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(0x35ffffff),
                     new android.graphics.drawable.ColorDrawable(0x14000000), null));
-            direction.setTextColor(0xffdbe6ff);
-            root.addView(direction);
+            packs.setTextColor(0xffdbe6ff);
+            root.addView(packs);
             boolean access = canCapture(), overlay = Settings.canDrawOverlays(this);
             TextView readiness = title(!access ? "접근성 권한이 필요해요" :
                     !overlay ? "화면 표시 권한이 필요해요" : "화면 번역 권한 준비 완료");
@@ -297,7 +313,7 @@ public class MainActivity extends Activity {
             root.addView(featureSwitch("작은 글씨 정밀 인식", Prefs.DETAIL, false));
             root.addView(body("인식 너비를 최대 2,048px로 늘립니다. 처리 시간이 길어질 수 있어요."));
             root.addView(featureSwitch("한 줄씩 따로 번역", Prefs.LINES, false));
-            root.addView(body("메뉴나 짧은 선택지는 켜고, 여러 줄로 이어지는 대사는 꺼 두세요. 가격 환산과 쇼핑 용어집은 중국어에서만 적용됩니다."));
+            root.addView(body("메뉴나 짧은 선택지는 켜고, 여러 줄로 이어지는 대사는 꺼 두세요. 원화 환산과 개인 용어집은 중국어 → 한국어에서만 적용됩니다."));
         }
         {
             LinearLayout root = section(page);
@@ -307,6 +323,8 @@ public class MainActivity extends Activity {
             Button model = button("번역 모델 다운로드", this::downloadModel);
             if (canCapture() && Settings.canDrawOverlays(this)) primary(model);
             root.addView(model);
+            root.addView(featureSwitch("Wi-Fi에서 선택한 언어팩 자동 받기", Prefs.AUTO_PACKS, true));
+            root.addView(body("접근성 서비스가 켜져 있을 때 동작합니다. 직접 다운로드하면 모바일 데이터가 사용될 수 있습니다."));
             refreshModelStatus();
     
         }
@@ -317,7 +335,7 @@ public class MainActivity extends Activity {
             root.addView(body("① 접근성과 다른 앱 위 표시를 허용하세요.\n"
                     + "② 번역 모델을 한 번 다운로드하세요.\n"
                     + "③ 대상 앱을 열고 스크롤하다 멈추면 자동으로 번역됩니다.\n"
-                    + "플로팅 버튼(译→한)을 짧게 누르면 자동 번역을 켜고 끕니다.\n길게 누르면 OFF 상태에서도 현재 화면만 번역합니다."));
+                    + "언어 방향이 표시된 플로팅 버튼을 짧게 누르면 자동 번역을 켜고 끕니다.\n길게 누르면 OFF 상태에서도 현재 화면만 번역합니다."));
         }
         } else if(index == 1) {
         {
@@ -436,10 +454,10 @@ public class MainActivity extends Activity {
                     star.setText(e.fav ? "★" : "☆");
                     star.setContentDescription(rowNumber + "번째 번역 즐겨찾기 " + (e.fav ? "해제" : "추가"));
                     star.setOnClickListener(v -> {
-                        HistoryStore.toggleFav(this, e.src); buildUi();
+                        HistoryStore.toggleFav(this, e.src, e.target); buildUi();
                     });
                     row.addView(star);
-                    TextView tv = body(e.ko + "\n" + e.src);
+                    TextView tv = body(e.ko + "\n" + e.src + (e.target == ReadingMode.KOREAN ? "" : "  ·  " + e.target.title));
                     tv.setLayoutParams(new LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                     tv.setOnClickListener(v -> copyText(e.ko));
@@ -450,7 +468,7 @@ public class MainActivity extends Activity {
                             .setMessage(e.ko + "\n" + e.src)
                             .setNegativeButton("취소", null)
                             .setPositiveButton("삭제", (d, which) -> {
-                                HistoryStore.remove(this, e.src);
+                                HistoryStore.remove(this, e.src, e.target);
                                 buildUi();
                             }).create());
                         return true;
@@ -462,13 +480,13 @@ public class MainActivity extends Activity {
                         speak.setContentDescription(rowNumber + "번째 번역 듣기");
                         speak.setOnClickListener(v -> {
                             if (index == 2 && v.isAttachedToWindow() && hasWindowFocus())
-                                speech.request(e.ko);
+                                speech.request(e.ko, e.target);
                         });
                         row.addView(speak);
                     }
                     root.addView(row);
                 }
-                root.addView(body("같은 원문을 다시 번역하면 최신 결과로 바뀌고 즐겨찾기는 유지됩니다. 문장을 누르면 복사하고 길게 누르면 삭제할 수 있어요."));
+                root.addView(body("같은 원문을 같은 언어로 다시 번역하면 최신 결과로 바뀌고 즐겨찾기는 유지됩니다. 문장을 누르면 복사하고 길게 누르면 삭제할 수 있어요."));
             }
             if (recording || retained) {
                 root.addView(button("기록 전체 삭제", () -> {
@@ -799,6 +817,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (termsDialog != null) termsDialog.dismiss();
+        if (packsDialog != null) packsDialog.dismiss();
+        if (packAction != null) {
+            modelHandler.removeCallbacks(packAction);
+            packAction.cancel();
+        }
         cancelStatusCheck();
         if (download != null) {
             download.cancel();
@@ -873,19 +896,97 @@ public class MainActivity extends Activity {
         statusCheck = null;
     }
 
-    private void chooseSource() {
+    private void chooseLanguage(boolean source) {
+        ReadingMode from = Prefs.source(this), to = Prefs.target(this);
+        ReadingMode[] modes = ReadingMode.values();
+        String[] names = new String[modes.length];
+        for (int i = 0; i < modes.length; i++) names[i] = modes[i].title;
+        new android.app.AlertDialog.Builder(this).setTitle(source ? "원문 언어" : "번역 언어")
+                .setSingleChoiceItems(names, (source ? from : to).ordinal(), (dialog, which) -> {
+                    dialog.dismiss();
+                    ReadingMode next = modes[which];
+                    if (next == (source ? from : to)) return;
+                    if (next == (source ? to : from)) changePair(to, from);
+                    else changePair(source ? next : from, source ? to : next);
+                }).setNegativeButton("취소", null).show();
+    }
+
+    private void changePair(ReadingMode from, ReadingMode to) {
+        cancelStatusCheck();
+        if (download != null) { download.cancel(); closeDownload(); }
+        Prefs.direction(this, from, to);
+        showPage();
+    }
+
+    private android.app.AlertDialog packsDialog;
+    private ModelRefresh<Boolean> packAction;
+    private java.util.EnumSet<ReadingMode> installed;
+
+    private void showPacks() {
+        if (packAction != null || download != null) {
+            Toast.makeText(this, "언어팩 작업이 진행 중입니다", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        refreshModelStatus(true);
+    }
+
+    private void displayPacks() {
         ReadingMode[] modes = ReadingMode.values();
         String[] labels = new String[modes.length];
-        for (int i = 0; i < modes.length; i++) labels[i] = modes[i].title + " → 한국어";
-        new android.app.AlertDialog.Builder(this).setTitle("원문 언어")
-                .setSingleChoiceItems(labels, Prefs.source(this).ordinal(), (dialog, which) -> {
-                    dialog.dismiss();
-                    if (modes[which] == Prefs.source(this)) return;
-                    cancelStatusCheck();
-                    if (download != null) { download.cancel(); closeDownload(); }
-                    Prefs.of(this).edit().putString(Prefs.SOURCE, modes[which].code).apply();
-                    showPage();
-                }).setNegativeButton("취소", null).show();
+        for (int i = 0; i < modes.length; i++) {
+            ReadingMode mode = modes[i];
+            String status = mode == ReadingMode.ENGLISH ? "기본 제공"
+                    : !installed.contains(mode) ? "다운로드"
+                    : inUse(mode) ? "설치됨 · 사용 중" : "설치됨 · 삭제";
+            labels[i] = mode.title + "  ·  " + status;
+        }
+        packsDialog = new android.app.AlertDialog.Builder(this).setTitle("오프라인 언어팩")
+                .setItems(labels, (d, i) -> {
+                    ReadingMode mode = modes[i];
+                    if (mode == ReadingMode.ENGLISH) return;
+                    boolean remove = installed.contains(mode);
+                    if (remove && inUse(mode)) {
+                        Toast.makeText(this, "사용 중인 언어는 변경 후 삭제할 수 있습니다", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    packsDialog = new android.app.AlertDialog.Builder(this)
+                            .setTitle(mode.title + (remove ? " 언어팩 삭제" : " 언어팩 다운로드"))
+                            .setMessage(remove ? "번역 기록은 유지됩니다. 나중에 다시 받을 수 있습니다."
+                                    : "모바일 데이터가 사용될 수 있습니다. Wi-Fi 연결을 권장합니다.")
+                            .setPositiveButton(remove ? "삭제" : "다운로드", (dialog, which) -> managePack(mode, remove))
+                            .setNegativeButton("취소", null).show();
+                }).setNegativeButton("닫기", null).show();
+    }
+
+    private boolean inUse(ReadingMode mode) {
+        return mode == Prefs.source(this) || mode == Prefs.target(this);
+    }
+
+    private void managePack(ReadingMode mode, boolean remove) {
+        if (packAction != null || download != null || (remove && inUse(mode))) return;
+        cancelStatusCheck();
+        installed = null;
+        ModelRefresh<Boolean> operation = new ModelRefresh<>(success -> {
+            modelHandler.removeCallbacks(packAction);
+            packAction = null;
+            if (isDestroyed() || isFinishing()) return;
+            if (Boolean.TRUE.equals(success) && !remove)
+                Prefs.of(this).edit().putLong("model_ready_time", System.currentTimeMillis()).apply();
+            String result = success == null ? "상태 확인 시간 초과" : !success ? "작업 실패"
+                    : remove ? "삭제 완료" : "설치 완료";
+            Toast.makeText(this, mode.title + " 언어팩 " + result, Toast.LENGTH_LONG).show();
+            refreshModelStatus();
+        });
+        packAction = operation;
+        modelHandler.postDelayed(operation, ModelRefresh.DOWNLOAD_TIMEOUT_MS);
+        modelStatus.setText(mode.title + (remove ? " 삭제 중…" : " 다운로드 중…"));
+        TranslationDispatch.start(() -> {
+            RemoteModelManager manager = RemoteModelManager.getInstance();
+            TranslateRemoteModel model = OfflinePacks.model(mode);
+            com.google.android.gms.tasks.Task<Void> task = remove ? manager.deleteDownloadedModel(model)
+                    : manager.download(model, new DownloadConditions.Builder().build());
+            task.addOnCompleteListener(done -> operation.finish(done.isSuccessful()));
+        }, () -> operation.finish(false));
     }
 
     private void chooseApps() {
@@ -918,10 +1019,16 @@ public class MainActivity extends Activity {
                 }).create());
     }
 
-    private void refreshModelStatus() {
+    private void refreshModelStatus() { refreshModelStatus(false); }
+
+    private void refreshModelStatus(boolean openPacks) {
         cancelStatusCheck();
+        if (packAction != null) {
+            modelStatus.setText("언어팩 작업 진행 중…");
+            return;
+        }
         if (download != null) {
-            modelStatus.setText(Prefs.source(this).title + " → 한국어 모델 다운로드 중…");
+            modelStatus.setText(Prefs.source(this).title + " → " + Prefs.target(this).title + " 다운로드 중…");
             return;
         }
         ModelRefresh<String> check = new ModelRefresh<>(message -> {
@@ -929,6 +1036,10 @@ public class MainActivity extends Activity {
             statusCheck = null;
             if (!isDestroyed() && !isFinishing()) {
                 modelStatus.setText(message == null ? "모델 상태 확인 실패" : message);
+                if (openPacks && index == 0 && hasWindowFocus()) {
+                    if (message != null) displayPacks();
+                    else Toast.makeText(this, "언어팩을 확인하지 못했습니다", Toast.LENGTH_SHORT).show();
+                }
             }
         });
         statusCheck = check;
@@ -937,24 +1048,16 @@ public class MainActivity extends Activity {
     }
 
     private void queryModels(ModelRefresh<String> check) {
-        ReadingMode mode = Prefs.source(this);
-        RemoteModelManager manager = RemoteModelManager.getInstance();
-        TranslateRemoteModel ko = new TranslateRemoteModel.Builder(TranslateLanguage.KOREAN).build();
-        com.google.android.gms.tasks.Task<Boolean> source = mode == ReadingMode.ENGLISH
-                ? com.google.android.gms.tasks.Tasks.forResult(true)
-                : manager.isModelDownloaded(new TranslateRemoteModel.Builder(mode.code).build());
-        com.google.android.gms.tasks.Task<Boolean> target = manager.isModelDownloaded(ko);
-        com.google.android.gms.tasks.Tasks.whenAllComplete(source, target).addOnCompleteListener(done -> {
-            if (!source.isSuccessful() || !target.isSuccessful()) {
-                check.run();
-                return;
-            }
-            boolean sourceReady = Boolean.TRUE.equals(source.getResult());
-            boolean korean = Boolean.TRUE.equals(target.getResult());
-            String missing = sourceReady ? "한국어" : korean ? mode.title : mode.title + "·한국어";
-            check.finish(sourceReady && korean
-                    ? mode.title + " → 한국어 모델 준비 완료. 오프라인 번역 가능"
-                    : missing + " 모델이 필요합니다. 아래 버튼으로 다운로드하세요 (Wi-Fi 권장)");
+        ReadingMode from = Prefs.source(this), to = Prefs.target(this);
+        OfflinePacks.installed().addOnCompleteListener(task -> {
+            if (statusCheck != check) return;
+            if (!task.isSuccessful()) { check.run(); return; }
+            installed = task.getResult();
+            String missing = installed.contains(from) ? to.title : installed.contains(to)
+                    ? from.title : from.title + "·" + to.title;
+            check.finish(installed.contains(from) && installed.contains(to)
+                    ? from.title + " → " + to.title + " 준비 완료 · 오프라인 번역 가능"
+                    : missing + " 언어팩이 필요합니다. 아래 버튼으로 다운로드하세요.");
         });
     }
 
@@ -969,7 +1072,7 @@ public class MainActivity extends Activity {
     }
 
     private void downloadModel() {
-        if (download != null) return;
+        if (download != null || packAction != null) return;
         ModelRefresh<Boolean> attempt = new ModelRefresh<>(success -> {
             closeDownload();
             if (isDestroyed() || isFinishing()) return;
@@ -985,10 +1088,7 @@ public class MainActivity extends Activity {
         refreshModelStatus();
         modelHandler.postDelayed(attempt, ModelRefresh.DOWNLOAD_TIMEOUT_MS);
         TranslationDispatch.start(() -> {
-            downloadClient = Translation.getClient(new TranslatorOptions.Builder()
-                    .setSourceLanguage(Prefs.source(this).code)
-                    .setTargetLanguage(TranslateLanguage.KOREAN)
-                    .build());
+            downloadClient = OfflinePacks.client(Prefs.source(this), Prefs.target(this));
             downloadClient.downloadModelIfNeeded(new DownloadConditions.Builder().build())
                     .addOnCompleteListener(task -> attempt.finish(task.isSuccessful()));
         }, () -> attempt.finish(false));

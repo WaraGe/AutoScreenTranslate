@@ -69,6 +69,9 @@ fi
 grep -q PASSWORD_RESET_OK /tmp/probe
 grep -q OVERLAY_RESET_OK /tmp/probe
 grep -q SOURCE_SWITCH_OK /tmp/probe
+grep -q PAIR_SWITCH_OK /tmp/probe
+grep -q PACK_LIST_OK /tmp/probe
+grep -q KOREAN_OCR_CART_OK /tmp/probe
 grep -q MODEL_RECOVERY_OK /tmp/probe
 grep -q PRICE_RANGE_ROWS_OK /tmp/probe
 grep -q STARTING_PRICE_ROWS_OK /tmp/probe

@@ -11,6 +11,7 @@ REPOS = ["https://dl.google.com/dl/android/maven2/",
          "https://repo1.maven.org/maven2/"]
 ROOTS = [("com.google.mlkit", "text-recognition-chinese", "16.0.1"),
          ("com.google.mlkit", "text-recognition-japanese", "16.0.1"),
+         ("com.google.mlkit", "text-recognition-korean", "16.0.1"),
          ("com.google.mlkit", "text-recognition", "16.0.1"),
          ("com.google.mlkit", "translate", "17.0.3")]
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}

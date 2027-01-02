@@ -20,8 +20,10 @@ final class HistoryStore {
     private static final int MAX = 100;
 
     static final class Entry {
-        String src; String ko; boolean fav; long time;
-        Entry(String src, String ko, boolean fav, long time) {
+        String src; String ko;
+        ReadingMode target; boolean fav; long time;
+        Entry(String src, String ko, boolean fav, long time, ReadingMode target) {
+            this.target = target;
             this.src = src; this.ko = ko; this.fav = fav; this.time = time;
         }
     }
@@ -37,7 +39,8 @@ final class HistoryStore {
         if (entries.isEmpty() || !Prefs.history(c)) return;
         List<Entry> list = load(c);
         java.util.Map<String, Entry> known = new java.util.HashMap<>();
-        for (Entry e : list) known.put(e.src, e);
+        ReadingMode target = Prefs.target(c);
+        for (Entry e : list) if (e.target == target) known.put(e.src, e);
         boolean changed = false;
         for (java.util.Map.Entry<String, String> e : entries.entrySet()) {
             String src = e.getKey(), ko = e.getValue();
@@ -49,7 +52,7 @@ final class HistoryStore {
                 if (previous.ko.equals(ko) || partial.contains(src)) continue;
                 list.remove(previous);
             }
-            list.add(0, new Entry(src, ko, previous != null && previous.fav, System.currentTimeMillis()));
+            list.add(0, new Entry(src, ko, previous != null && previous.fav, System.currentTimeMillis(), target));
             changed = true;
         }
         while (list.size() > MAX) {
@@ -68,21 +71,21 @@ final class HistoryStore {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 out.add(new Entry(o.optString("s"), o.optString("k"),
-                        o.optBoolean("f"), o.optLong("t")));
+                        o.optBoolean("f"), o.optLong("t"), ReadingMode.from(o.optString("to", "ko"))));
             }
         } catch (Exception ignored) { }
         return out;
     }
 
-    static synchronized void toggleFav(Context c, String src) {
+    static synchronized void toggleFav(Context c, String src, ReadingMode target) {
         List<Entry> list = load(c);
-        for (Entry e : list) if (e.src.equals(src)) e.fav = !e.fav;
+        for (Entry e : list) if (e.target == target && e.src.equals(src)) e.fav = !e.fav;
         save(c, list);
     }
 
-    static synchronized void remove(Context c, String src) {
+    static synchronized void remove(Context c, String src, ReadingMode target) {
         List<Entry> list = load(c);
-        if (list.removeIf(e -> e.src.equals(src))) save(c, list);
+        if (list.removeIf(e -> e.target == target && e.src.equals(src))) save(c, list);
     }
 
     static synchronized boolean hasSavedData(Context c) {
@@ -125,6 +128,7 @@ final class HistoryStore {
             JSONArray arr = new JSONArray();
             for (Entry e : list) {
                 JSONObject o = new JSONObject();
+                o.put("to", e.target.code);
                 o.put("s", e.src); o.put("k", e.ko);
                 o.put("f", e.fav); o.put("t", e.time);
                 arr.put(o);
