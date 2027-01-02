@@ -18,6 +18,20 @@ rm -f "$OUT"/ast-*.png "$OUT"/ast-tour.gif "$DBG"/ui-*.xml "$DBG"/tour.mp4
 log() { printf '[capture] %s\n' "$*"; }
 warn() { printf '[capture] WARN: %s\n' "$*" >&2; }
 
+# The runner image may not ship ffmpeg; the GIF step needs ffmpeg + ffprobe.
+ensure_ffmpeg() {
+  if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then return 0; fi
+  log "ffmpeg not found - installing it with apt-get"
+  sudo apt-get update -qq > "$DBG/apt-update.log" 2>&1 || true
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg > "$DBG/apt-ffmpeg.log" 2>&1 || true
+  if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+    log "ffmpeg installed: $(ffmpeg -version 2>/dev/null | head -1)"
+    return 0
+  fi
+  warn "ffmpeg is still unavailable after apt-get"
+  return 1
+}
+
 # ---------------------------------------------------------------- emulator ready
 adb wait-for-device
 for _ in $(seq 1 150); do
@@ -31,6 +45,8 @@ adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
 adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 adb shell input keyevent 82 >/dev/null 2>&1 || true
 sleep 2
+
+ensure_ffmpeg || true
 
 # ---------------------------------------------------------------- UI helpers
 dump_ui() {
@@ -154,7 +170,26 @@ resolve_apk() {
 resolve_apk || { warn "could not obtain the release APK"; exit 1; }
 log "installing $APK ($(stat -c%s "$APK") bytes)"
 adb install --no-incremental -r "$APK" 2>&1 | tee "$DBG/install.log"
-adb shell pm list packages | tr -d '\r' | grep -qx "package:$PKG" || { warn "package $PKG is not installed"; exit 1; }
+# Read the package list into a file first: grepping a live adb pipe with -q can
+# close the pipe early and fail under `set -o pipefail`.
+adb shell pm list packages 2>&1 | tr -d '\r' > "$DBG/packages.txt" || true
+pkg_found=0
+for _ in 1 2 3 4 5; do
+  if grep -qx "package:$PKG" "$DBG/packages.txt"; then pkg_found=1; break; fi
+  sleep 2
+  adb shell pm list packages 2>&1 | tr -d '\r' > "$DBG/packages.txt" || true
+done
+if [ "$pkg_found" != 1 ]; then
+  if grep -q 'Success' "$DBG/install.log"; then
+    warn "install reported Success but $PKG was not listed by pm - continuing and logging"
+    grep -i 'warage\|translate' "$DBG/packages.txt" > "$DBG/packages-match.txt" || true
+  else
+    warn "package $PKG is not installed"
+    exit 1
+  fi
+else
+  log "package $PKG is installed"
+fi
 
 # ---------------------------------------------------------------- permissions
 # Grant overlay + accessibility up front so the main tab opens in its "ready" state.
