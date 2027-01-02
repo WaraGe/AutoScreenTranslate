@@ -248,6 +248,21 @@ public class Probe extends Instrumentation {
             if (!updated.equals(data.getString("history_json", "")))
                 throw new AssertionError("Partial fallback replaced a complete translation");
 
+            settings.edit().putString("target_language", "en").apply();
+            batch.clear();
+            batch.put("购物车", "Cart");
+            add.invoke(null, ctx, batch, Collections.emptySet());
+            rows = new org.json.JSONArray(data.getString("history_json", ""));
+            if (!"en".equals(rows.getJSONObject(0).getString("to")) || rows.getJSONObject(0).getBoolean("f"))
+                throw new AssertionError("Wrong target or shared favorite");
+            boolean preserved = false;
+            for (int i = 1; i < rows.length(); i++) {
+                org.json.JSONObject row = rows.getJSONObject(i);
+                if ("카트".equals(row.getString("k")) && row.getBoolean("f") && "ko".equals(row.getString("to")))
+                    preserved = true;
+            }
+            if (!preserved) throw new AssertionError("Lost Korean favorite after changing target");
+            settings.edit().remove("target_language").apply();
             java.lang.reflect.Method keep = type.getDeclaredMethod("clearNonFavorites", android.content.Context.class);
             keep.setAccessible(true);
             settings.edit().putBoolean("feat_history", false).apply();
@@ -275,13 +290,13 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Cleanup with no favorites failed");
         } finally {
             data.edit().remove("history_json").apply();
-            settings.edit().remove("feat_history").apply();
+            settings.edit().remove("feat_history").remove("target_language").apply();
         }
     }
 
     void verifyHistoryVoice(ClassLoader loader) throws Exception {
         Class<?> type = loader.loadClass("io.github.warage.autoscreentranslate.HistorySpeech");
-        java.lang.reflect.Method select = type.getDeclaredMethod("select", Voice.class, Set.class);
+        java.lang.reflect.Method select = type.getDeclaredMethod("select", Voice.class, Set.class, String.class);
         select.setAccessible(true);
         Voice net = new Voice("net", Locale.KOREA, 500, 100, true, Collections.emptySet());
         Voice missing = new Voice("pending", Locale.KOREAN, 500, 100, false,
@@ -289,10 +304,12 @@ public class Probe extends Instrumentation {
         Voice other = new Voice("other", Locale.ENGLISH, 500, 100, false, Collections.emptySet());
         Voice local = new Voice("local", Locale.KOREA, 300, 100, false, Collections.emptySet());
         Set<Voice> choices = new HashSet<>(Arrays.asList(net, missing, other));
-        if (select.invoke(null, net, choices) != null || select.invoke(null, null, choices) != null)
+        if (select.invoke(null, net, choices, "ko") != null || select.invoke(null, null, choices, "ko") != null)
             throw new AssertionError("Unavailable or online voice accepted");
         choices.add(local);
-        if (select.invoke(null, net, choices) != local || select.invoke(null, local, null) != local)
+        if (select.invoke(null, local, choices, "en") != other || select.invoke(null, local, choices, "ja") != null)
+            throw new AssertionError("Wrong offline voice for target");
+        if (select.invoke(null, net, choices, "ko") != local || select.invoke(null, local, null, "ko") != local)
             throw new AssertionError("Installed offline voice missed");
     }
 
@@ -707,6 +724,15 @@ public class Probe extends Instrumentation {
                     SystemClock.sleep(500);
                 }
                 find("화면 번역");
+                if ("seed".equals(upgradeMode)) {
+                    tap("원문 언어", false);
+                    tap("=일본어 → 한국어", false);
+                } else if ("verify".equals(upgradeMode)) {
+                    find("원문 언어\n일본어");
+                    find("번역 언어\n한국어");
+                    tap("원문 언어", false);
+                    tap("=중국어", false);
+                }
                 AccessibilityNodeInfo allApps = find("모든 앱에서 동작");
                 if ("seed".equals(upgradeMode)) {
                     if (allApps.isChecked()) tap("모든 앱에서 동작", false);
@@ -963,12 +989,47 @@ public class Probe extends Instrumentation {
             android.util.Log.i("ShopProbe","Glass navigation passed");
             for (String source : new String[]{"일본어", "영어", "중국어"}) {
                 tap("원문 언어", false);
-                tap("=" + source + " → 한국어", false);
-                find("원문 언어  ·  " + source);
+                tap("=" + source, false);
+                find("원문 언어\n" + source);
             }
             report.putString("sourceSwitch", "SOURCE_SWITCH_OK");
+            tap("=오프라인 언어팩 관리", false);
+            find("영어  ·  기본 제공");
+            find("한국어  ·  ");
+            find("중국어  ·  ");
+            find("일본어  ·  ");
+            tap("닫기", false);
+            report.putString("packs", "PACK_LIST_OK");
+            tap("번역 언어", false);
+            tap("=영어", false);
+            find("번역 언어\n영어");
+            tap("icon:언어 맞바꾸기", false);
+            find("원문 언어\n영어");
+            find("번역 언어\n중국어");
+            tap("원문 언어", false);
+            tap("=중국어", false);
+            find("번역 언어\n영어");
+            tap("원문 언어", false);
+            tap("=한국어", false);
+            find("원문 언어\n한국어");
+            report.putString("pair", "PAIR_SWITCH_OK");
             if(!find("모든 앱에서 동작").isChecked())tap("모든 앱에서 동작",false);
             if(!find("모든 앱에서 동작").isChecked())throw new AssertionError("all apps switch");
+            shell("am start -W -n test.ast.fixture/.Single --ez korean true");
+            find("=장바구니");
+            find("한→EN ON");
+            find("원문");
+            tap("비교", false);
+            find("장바구니   ·   Cart");
+            tap("닫기", false);
+            shell("am start -W -n io.github.warage.autoscreentranslate/.MainActivity");
+            find("번역 언어\n영어");
+            tap("원문 언어", false);
+            tap("=중국어", false);
+            tap("번역 언어", false);
+            tap("=한국어", false);
+            find("번역 언어\n한국어");
+            report.putString("korean", "KOREAN_OCR_CART_OK");
             shell("am start -W -n test.ast.fixture/.Shop");
             dockControl(true);
             find("购物车");

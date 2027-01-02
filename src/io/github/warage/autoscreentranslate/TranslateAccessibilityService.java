@@ -31,10 +31,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.mlkit.common.model.DownloadConditions;
-import com.google.mlkit.nl.translate.TranslateLanguage;
-import com.google.mlkit.nl.translate.Translation;
 import com.google.mlkit.nl.translate.Translator;
-import com.google.mlkit.nl.translate.TranslatorOptions;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.Text;
 import com.google.mlkit.vision.text.TextRecognition;
@@ -50,7 +47,7 @@ import java.util.function.Consumer;
 /**
  * Watches for scroll-stop in target shopping apps, screenshots once,
  * OCRs the selected language and translates it on-device (ML Kit), then draws
- * Korean labels over the original text.
+ * translated labels over the original text.
  *
  * Privacy: screenshots live only in memory, are recycled right after OCR,
  * and are never written to disk or sent over the network. Translation
@@ -58,6 +55,10 @@ import java.util.function.Consumer;
  */
 public class TranslateAccessibilityService extends AccessibilityService {
     private static final int MAX_BLOCKS = 40;
+    private ReadingMode target = ReadingMode.KOREAN;
+    private boolean koreanShopping() {
+        return language == ReadingMode.CHINESE && target == ReadingMode.KOREAN;
+    }
     private ReadingMode language = ReadingMode.CHINESE;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ExecutorService bg;
@@ -154,6 +155,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         bg = Executors.newSingleThreadExecutor();
         Prefs.of(this).registerOnSharedPreferenceChangeListener(settings);
         language = Prefs.source(this);
+        target = Prefs.target(this);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         ensureRecognizer();
         cancelModelAttempt();
@@ -185,6 +187,10 @@ public class TranslateAccessibilityService extends AccessibilityService {
         if (recognizer == null) {
             try {
                 switch (language) {
+                    case KOREAN:
+                        recognizer = TextRecognition.getClient(new com.google.mlkit.vision.text.korean
+                                .KoreanTextRecognizerOptions.Builder().build());
+                        break;
                     case JAPANESE:
                         recognizer = TextRecognition.getClient(new com.google.mlkit.vision.text.japanese
                                 .JapaneseTextRecognizerOptions.Builder().build());
@@ -240,14 +246,14 @@ public class TranslateAccessibilityService extends AccessibilityService {
         modelAttempt = attempt;
         handler.postDelayed(attempt, ModelRefresh.DOWNLOAD_TIMEOUT_MS);
         TranslationDispatch.start(() -> {
-            if (translator == null) {
-                translator = Translation.getClient(new TranslatorOptions.Builder()
-                        .setSourceLanguage(language.code)
-                        .setTargetLanguage(TranslateLanguage.KOREAN)
-                        .build());
+            if (translator == null) translator = OfflinePacks.client(language, target);
+            if (Prefs.of(this).getBoolean(Prefs.AUTO_PACKS, true)) {
+                translator.downloadModelIfNeeded(new DownloadConditions.Builder().requireWifi().build())
+                        .addOnCompleteListener(task -> attempt.finish(task.isSuccessful()));
+            } else {
+                OfflinePacks.installed().addOnCompleteListener(task -> attempt.finish(task.isSuccessful()
+                        && task.getResult().contains(language) && task.getResult().contains(target)));
             }
-            translator.downloadModelIfNeeded(new DownloadConditions.Builder().build())
-                    .addOnCompleteListener(task -> attempt.finish(task.isSuccessful()));
         }, () -> attempt.finish(false));
     }
 
@@ -259,13 +265,16 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private boolean connected;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener settings =
             (prefs, key) -> {
-                if (Prefs.SOURCE.equals(key)) {
+                if (Prefs.SOURCE.equals(key) || Prefs.TARGET.equals(key) || Prefs.AUTO_PACKS.equals(key)) {
+                    ReadingMode next = Prefs.source(this), dest = Prefs.target(this);
+                    // A swap writes both keys atomically, then notifies twice.
+                    if (language == next && target == dest && !Prefs.AUTO_PACKS.equals(key)) return;
                     clearSession();
                     cancelModelAttempt();
-                    closeRecognizer();
-                    if (translator != null) translator.close();
-                    translator = null;
-                    language = Prefs.source(this);
+                    if (language != next) closeRecognizer();
+                    closeTranslator();
+                    language = next;
+                    target = dest;
                     updateFloatingButton();
                     modelReady = false;
                     retryAfter = 0;
@@ -675,7 +684,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                             break;
                         }
                     }
-                    if (tile == null && r.manual && language == ReadingMode.CHINESE && Prefs.glossary(this)) {
+                    if (tile == null && r.manual && koreanShopping() && Prefs.glossary(this)) {
                         index = colorToCheck(blocks);
                         if (index >= 0) tile = CaptureBitmap.colorTile(input, blocks.get(index).bounds);
                     }
@@ -710,8 +719,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private List<Region> collectRegions(Text text, float invScale, int screenH, int top, boolean crop, boolean manual) {
         List<Region> blocks = new ArrayList<>();
-        boolean convert = language == ReadingMode.CHINESE && Prefs.priceConvert(this);
-        boolean glossary = language == ReadingMode.CHINESE && Prefs.glossary(this);
+        boolean convert = koreanShopping() && Prefs.priceConvert(this);
+        boolean glossary = koreanShopping() && Prefs.glossary(this);
         boolean excludeEdges = !crop && Prefs.excludeEdges(this);
         boolean separate = Prefs.of(this).getBoolean(Prefs.LINES, false);
         for (Text.TextBlock block : text.getTextBlocks()) {
@@ -728,7 +737,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
                 }
                 continue;
             }
-            if (language == ReadingMode.CHINESE && lines.size() > 1 && lines.size() <= MAX_BLOCKS - blocks.size()) {
+            if (koreanShopping() && lines.size() > 1 && lines.size() <= MAX_BLOCKS - blocks.size()) {
                 List<String> parts = new ArrayList<>(lines.size());
                 for (Text.Line line : lines) {
                     Rect bounds = line.getBoundingBox();
@@ -820,8 +829,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         // Translation has a separate deadline and does not own OCR buffers.
         handler.removeCallbacksAndMessages(request);
         if (blocks.isEmpty()) { finish(request); return; }
-        boolean convert = language == ReadingMode.CHINESE && Prefs.priceConvert(this);
-        boolean glossary = language == ReadingMode.CHINESE && Prefs.glossary(this);
+        boolean convert = koreanShopping() && Prefs.priceConvert(this);
+        boolean glossary = koreanShopping() && Prefs.glossary(this);
         java.util.Map<String, String> history = new java.util.LinkedHashMap<>();
         List<OverlayLabelsView.Label> labels = new ArrayList<>();
         // Share one native ML Kit task per unique string in this frame.
@@ -840,6 +849,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
             String price = convert
                     ? ShoppingTools.priceLabel(src, Prefs.cnyRate(this)) : null;
             String gloss = glossary ? ShoppingTools.translateTerm(src, terms) : null;
+            if (!koreanShopping() && Prefs.glossary(this))
+                gloss = QuickTerms.lookup(language, target, src);
             if (!language.accepts(src) && price == null && gloss == null) {
                 history.put(src, src);
                 continue;
@@ -917,7 +928,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
             }
             HistoryStore.addBatch(this, history, partial);
             if (!modelReady && rows.isEmpty()) {
-                Toast.makeText(this, "번역 모델을 확인한 뒤 다시 시도하세요", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "화면 번역 탭에서 오프라인 언어팩을 확인하세요", Toast.LENGTH_SHORT).show();
             }
         }
         finish(request);
@@ -925,7 +936,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private boolean eligible(String s, boolean convert, boolean glossary) {
         if (language.accepts(s)) return true;
-        return language == ReadingMode.CHINESE && !s.isEmpty()
+        return koreanShopping() && !s.isEmpty()
                 && ((convert && ShoppingTools.looksLikePrice(s)) || ShopSettings.spec(s)
                     || ShoppingTools.specOption(s)
                     || (glossary && terms.containsKey(ShoppingTools.normalizeKey(s))));
@@ -1334,13 +1345,20 @@ public class TranslateAccessibilityService extends AccessibilityService {
     private void updateFloatingButton() {
         if (floatingButton == null) return;
         boolean on = Prefs.enabled(this);
-        String from = language == ReadingMode.JAPANESE ? "日" : language == ReadingMode.ENGLISH ? "EN" : "译";
-        floatingButton.setText(from + (on ? "→한 ON" : "→한 OFF"));
+        floatingButton.setText(language.badge() + "→" + target.badge() + (on ? " ON" : " OFF"));
         floatingButton.setTextColor(Color.WHITE);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(48f);
         bg.setColor(on ? ThemeUtil.accent() : Color.argb(200, 90, 90, 90));
         floatingButton.setBackground(bg);
+    }
+
+    private void closeTranslator() {
+        Translator old = translator;
+        translator = null;
+        if (old != null) {
+            try { old.close(); } catch (RuntimeException ignored) {}
+        }
     }
 
     @Override public void onInterrupt() { clearSession(); }
@@ -1362,8 +1380,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
         removeDock();
         labelsView = null;
         closeRecognizer();
-        if (translator != null) translator.close();
-        translator = null;
+        closeTranslator();
         return super.onUnbind(intent);
     }
 }

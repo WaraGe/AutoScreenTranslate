@@ -122,7 +122,7 @@ public final class Single extends android.app.Activity {
         t.setTextSize(60);
         t.setTextColor(0xff111111);
         t.setBackgroundColor(0xffffffff);
-        t.setText("红");
+        t.setText(getIntent().getBooleanExtra("korean", false) ? "장바구니" : "红");
         setContentView(t);
     }
 }

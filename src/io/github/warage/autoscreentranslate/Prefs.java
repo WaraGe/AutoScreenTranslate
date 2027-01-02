@@ -26,6 +26,15 @@ final class Prefs {
     static final String KEY_BTN_Y = "btn_y";
 
     static final String SOURCE = "source_language";
+    static final String TARGET = "target_language";
+    static final String AUTO_PACKS = "wifi_packs";
+    static ReadingMode target(Context c) {
+        return ReadingMode.target(of(c).getString(TARGET, "ko"), source(c));
+    }
+    static void direction(Context c, ReadingMode source, ReadingMode target) {
+        if (source == target) return;
+        of(c).edit().putString(SOURCE, source.code).putString(TARGET, target.code).apply();
+    }
     static final String DETAIL = "ocr_detail";
     static final String LINES = "ocr_lines";
     static final String APPS = "extra_apps";
