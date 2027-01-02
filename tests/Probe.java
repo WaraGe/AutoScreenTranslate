@@ -215,13 +215,13 @@ public class Probe extends Instrumentation {
         org.json.JSONArray seed = new org.json.JSONArray();
         for (int i = 0; i < 100; i++) {
             seed.put(new org.json.JSONObject().put("s", i == 99 ? "购物车" : "entry" + i)
-                    .put("k", "old").put("f", i == 99).put("t", i));
+                    .put("from", "zh").put("k", "old").put("f", i == 99).put("t", i));
         }
         Map<String,String> batch = new LinkedHashMap<>();
         batch.put("购物车", "카트");
         batch.put("new", "새 항목");
         try {
-            settings.edit().putBoolean("feat_history", false).apply();
+            settings.edit().putBoolean("feat_history", false).putString("source_language", "zh").remove("target_language").apply();
             data.edit().putString("history_json", seed.toString()).apply();
             add.invoke(null, ctx, batch, Collections.emptySet());
             if (!seed.toString().equals(data.getString("history_json", "")))
@@ -263,6 +263,53 @@ public class Probe extends Instrumentation {
             }
             if (!preserved) throw new AssertionError("Lost Korean favorite after changing target");
             settings.edit().remove("target_language").apply();
+            // The same written form can have different meanings in Japanese and Chinese.
+            org.json.JSONObject legacy = new org.json.JSONObject()
+                    .put("s", "手紙").put("k", "기존 번역").put("f", true).put("t", 9).put("extra", "keep");
+            data.edit().putString("history_json", new org.json.JSONArray().put(legacy).toString()).apply();
+            batch.clear();
+            batch.put("手紙", "화장지");
+            add.invoke(null, ctx, batch, Collections.emptySet());
+            settings.edit().putString("source_language", "ja").apply();
+            batch.put("手紙", "편지");
+            add.invoke(null, ctx, batch, Collections.emptySet());
+            rows = new org.json.JSONArray(data.getString("history_json", ""));
+            if (rows.length() != 3 || !"ja".equals(rows.getJSONObject(0).getString("from"))
+                    || !"zh".equals(rows.getJSONObject(1).getString("from"))
+                    || rows.getJSONObject(0).getBoolean("f") || rows.getJSONObject(1).getBoolean("f")
+                    || rows.getJSONObject(2).has("from") || !rows.getJSONObject(2).getBoolean("f"))
+                throw new AssertionError("Ambiguous history merged or inherited another favorite");
+
+            Class<?> entry = loader.loadClass(type.getName() + "$Entry");
+            java.lang.reflect.Method loadRows = type.getDeclaredMethod("load", android.content.Context.class);
+            java.lang.reflect.Method star = type.getDeclaredMethod("toggleFav", android.content.Context.class, entry);
+            java.lang.reflect.Method remove = type.getDeclaredMethod("remove", android.content.Context.class, entry);
+            java.lang.reflect.Method display = entry.getDeclaredMethod("displayText");
+            for (java.lang.reflect.Method method : Arrays.asList(loadRows, star, remove, display))
+                method.setAccessible(true);
+            List<?> saved = (List<?>) loadRows.invoke(null, ctx);
+            if (!display.invoke(saved.get(0)).toString().endsWith("일본어 → 한국어")
+                    || !display.invoke(saved.get(2)).toString().endsWith("이전 기록 · 한국어"))
+                throw new AssertionError("Missing history direction");
+            star.invoke(null, ctx, saved.get(0));
+            rows = new org.json.JSONArray(data.getString("history_json", ""));
+            if (!rows.getJSONObject(0).getBoolean("f") || rows.getJSONObject(1).getBoolean("f")
+                    || !rows.getJSONObject(2).getBoolean("f"))
+                throw new AssertionError("Favorite crossed language pairs");
+            remove.invoke(null, ctx, saved.get(1));
+            rows = new org.json.JSONArray(data.getString("history_json", ""));
+            if (rows.length() != 2 || !"편지".equals(rows.getJSONObject(0).getString("k"))
+                    || !"기존 번역".equals(rows.getJSONObject(1).getString("k"))
+                    || !"keep".equals(rows.getJSONObject(1).getString("extra")))
+                throw new AssertionError("Removing a Chinese row damaged another direction");
+            String damaged = rows.put(org.json.JSONObject.NULL).toString();
+            data.edit().putString("history_json", damaged).apply();
+            add.invoke(null, ctx, Collections.singletonMap("本", "책"), Collections.emptySet());
+            star.invoke(null, ctx, saved.get(0));
+            remove.invoke(null, ctx, saved.get(0));
+            if (!damaged.equals(data.getString("history_json", "")))
+                throw new AssertionError("Partial history read overwrote saved data");
+
             java.lang.reflect.Method keep = type.getDeclaredMethod("clearNonFavorites", android.content.Context.class);
             keep.setAccessible(true);
             settings.edit().putBoolean("feat_history", false).apply();
@@ -290,7 +337,7 @@ public class Probe extends Instrumentation {
                 throw new AssertionError("Cleanup with no favorites failed");
         } finally {
             data.edit().remove("history_json").apply();
-            settings.edit().remove("feat_history").remove("target_language").apply();
+            settings.edit().remove("feat_history").remove("source_language").remove("target_language").apply();
         }
     }
 
@@ -726,10 +773,15 @@ public class Probe extends Instrumentation {
                 find("화면 번역");
                 if ("seed".equals(upgradeMode)) {
                     tap("원문 언어", false);
-                    tap("=일본어 → 한국어", false);
+                    tap("=일본어", false);
+                    tap("번역 언어", false);
+                    tap("=영어", false);
                 } else if ("verify".equals(upgradeMode)) {
                     find("원문 언어\n일본어");
-                    find("번역 언어\n한국어");
+                    find("번역 언어\n영어");
+                    report.putString("upgradePair", "PAIR_UPGRADE_OK");
+                    tap("번역 언어", false);
+                    tap("=한국어", false);
                     tap("원문 언어", false);
                     tap("=중국어", false);
                 }
@@ -786,6 +838,7 @@ public class Probe extends Instrumentation {
             report.putString("captureDeadline", "CAPTURE_DEADLINE_OK");
             report.putString("manualWindow", "MANUAL_WINDOW_OK");
             verifyHistoryRefresh(targetContext.getClassLoader());
+            report.putString("historyPair", "HISTORY_PAIR_OK");
             report.putString("refreshHistory", "HISTORY_REFRESH_OK");
             report.putString("keepFavorites", "KEEP_FAVORITES_OK");
             verifyHistoryVoice(targetContext.getClassLoader());
@@ -1645,6 +1698,8 @@ public class Probe extends Instrumentation {
                 SystemClock.sleep(1400);
                 tap("=기록",false);
                 scrollToLabel("장바구니");
+                if (!find("장바구니").getText().toString().endsWith("중국어 → 한국어"))
+                    throw new AssertionError("Missing direction on real OCR history row");
                 checkPrivateWindows(1);
                 // Repeat the same real OCR capture after changing the saved rate.
                 find("≈57,560원");

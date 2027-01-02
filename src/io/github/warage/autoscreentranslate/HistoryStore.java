@@ -20,11 +20,31 @@ final class HistoryStore {
     private static final int MAX = 100;
 
     static final class Entry {
-        String src; String ko;
-        ReadingMode target; boolean fav; long time;
-        Entry(String src, String ko, boolean fav, long time, ReadingMode target) {
+        final String src, translated;
+        // Versions through 0.3.1 never saved the source language.
+        final ReadingMode source, target;
+        boolean fav;
+        final long time;
+        final JSONObject original;
+
+        Entry(String src, String translated, boolean fav, long time,
+              ReadingMode source, ReadingMode target, JSONObject original) {
+            this.src = src;
+            this.translated = translated;
+            this.fav = fav;
+            this.time = time;
+            this.source = source;
             this.target = target;
-            this.src = src; this.ko = ko; this.fav = fav; this.time = time;
+            this.original = original;
+        }
+
+        boolean matches(Entry other) {
+            return source == other.source && target == other.target && src.equals(other.src);
+        }
+
+        String displayText() {
+            return translated + "\n" + src + "\n"
+                    + (source == null ? "이전 기록 · " : source.title + " → ") + target.title;
         }
     }
 
@@ -38,21 +58,24 @@ final class HistoryStore {
                                       java.util.Set<String> partial) {
         if (entries.isEmpty() || !Prefs.history(c)) return;
         List<Entry> list = load(c);
+        if (list == null) return;
+        ReadingMode source = Prefs.source(c);
         java.util.Map<String, Entry> known = new java.util.HashMap<>();
         ReadingMode target = Prefs.target(c);
-        for (Entry e : list) if (e.target == target) known.put(e.src, e);
+        for (Entry e : list) if (e.source == source && e.target == target) known.put(e.src, e);
         boolean changed = false;
         for (java.util.Map.Entry<String, String> e : entries.entrySet()) {
-            String src = e.getKey(), ko = e.getValue();
-            if (src == null || ko == null || ko.trim().isEmpty() || src.equals(ko)) continue;
+            String src = e.getKey(), translated = e.getValue();
+            if (src == null || translated == null || translated.trim().isEmpty() || src.equals(translated)) continue;
             Entry previous = known.get(src);
             if (previous != null) {
                 // A changed exchange rate, glossary or newly available model
                 // can improve a result. Never replace it with a timeout fallback.
-                if (previous.ko.equals(ko) || partial.contains(src)) continue;
+                if (previous.translated.equals(translated) || partial.contains(src)) continue;
                 list.remove(previous);
             }
-            list.add(0, new Entry(src, ko, previous != null && previous.fav, System.currentTimeMillis(), target));
+            list.add(0, new Entry(src, translated, previous != null && previous.fav, System.currentTimeMillis(),
+                    source, target, previous == null ? new JSONObject() : previous.original));
             changed = true;
         }
         while (list.size() > MAX) {
@@ -64,28 +87,47 @@ final class HistoryStore {
         if (changed) save(c, list);
     }
 
+    private static ReadingMode language(String code) {
+        for (ReadingMode mode : ReadingMode.values()) if (mode.code.equals(code)) return mode;
+        return null;
+    }
+
+    // A partial result must never become the next saved history.
     static synchronized List<Entry> load(Context c) {
         List<Entry> out = new ArrayList<>();
         try {
             JSONArray arr = new JSONArray(prefs(c).getString(KEY, "[]"));
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
-                out.add(new Entry(o.optString("s"), o.optString("k"),
-                        o.optBoolean("f"), o.optLong("t"), ReadingMode.from(o.optString("to", "ko"))));
+                ReadingMode source = language(o.optString("from"));
+                ReadingMode target = language(o.optString("to", "ko"));
+                if (!(o.opt("s") instanceof String) || !(o.opt("k") instanceof String)
+                        || !(o.opt("f") instanceof Boolean) || target == null
+                        || (o.has("from") && source == null) || source == target) return null;
+                out.add(new Entry(o.getString("s"), o.getString("k"), o.getBoolean("f"),
+                        o.optLong("t"), source, target, o));
             }
-        } catch (Exception ignored) { }
-        return out;
+            return out;
+        } catch (org.json.JSONException | ClassCastException invalid) {
+            return null;
+        }
     }
 
-    static synchronized void toggleFav(Context c, String src, ReadingMode target) {
+    static synchronized void toggleFav(Context c, Entry selected) {
         List<Entry> list = load(c);
-        for (Entry e : list) if (e.target == target && e.src.equals(src)) e.fav = !e.fav;
-        save(c, list);
+        if (list == null) return;
+        for (Entry e : list) {
+            if (e.matches(selected)) {
+                e.fav = !e.fav;
+                save(c, list);
+                return;
+            }
+        }
     }
 
-    static synchronized void remove(Context c, String src, ReadingMode target) {
+    static synchronized void remove(Context c, Entry selected) {
         List<Entry> list = load(c);
-        if (list.removeIf(e -> e.target == target && e.src.equals(src))) save(c, list);
+        if (list != null && list.removeIf(e -> e.matches(selected))) save(c, list);
     }
 
     static synchronized boolean hasSavedData(Context c) {
@@ -98,8 +140,7 @@ final class HistoryStore {
         }
     }
 
-    // Re-read at confirmation time, even while recording is off. load() can
-    // return a partial list on malformed input, so never rewrite from it here.
+    // Re-read at confirmation time, even while recording is off. Keep unknown fields intact.
     static synchronized boolean clearNonFavorites(Context c) {
         SharedPreferences data = prefs(c);
         try {
@@ -127,9 +168,10 @@ final class HistoryStore {
         try {
             JSONArray arr = new JSONArray();
             for (Entry e : list) {
-                JSONObject o = new JSONObject();
+                JSONObject o = e.original;
+                if (e.source != null) o.put("from", e.source.code);
                 o.put("to", e.target.code);
-                o.put("s", e.src); o.put("k", e.ko);
+                o.put("s", e.src); o.put("k", e.translated);
                 o.put("f", e.fav); o.put("t", e.time);
                 arr.put(o);
             }
